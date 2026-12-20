@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/).
+
+Each release lists the vulnerabilities it fixes that were publicly known. None
+so far.
+
+## [Unreleased]
+
+### Added
+
+- Rules NA001 to NA010 on Nim's typed AST: shell and command injection, SQL
+  built at run time and SQL injection, paths from input, secrets compared
+  with `==`, empty `except`, weak hashes, insecure random
+  ([docs/rules.md](docs/rules.md)).
+- Text, SARIF 2.1.0 and JUnit XML output; exit codes 0, 1, 2, 3.
+- CI in the image `ghcr.io/zystem/nim:2.4.2-alpine`, the analyser run on its
+  own code, DCO, OpenSSF Scorecard, Dependabot for Actions.
+- SECURITY.md, GOVERNANCE.md, CONTRIBUTING.md.
+
+### Fixed
+
+- `--sarif` and `--junit` into a folder that does not exist: the folder is now
+  created; a file that cannot be written gives exit code 2 (it was an
+  unhandled exception, exit code 1).

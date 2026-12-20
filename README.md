@@ -115,7 +115,9 @@ There is no release, image or package yet.
 - Know: [docs/rules.md](docs/rules.md) (reference: every rule);
   [SECURITY.md](SECURITY.md) (how to report a vulnerability; analysing code
   runs its compile-time code).
-- Contribute: CI (`.github/workflows/ci.yml`) runs the tests in the image
+- Contribute: [CONTRIBUTING.md](CONTRIBUTING.md) (tests, sign-off),
+  [GOVERNANCE.md](GOVERNANCE.md) (who decides, access, if a maintainer cannot
+  go on), [CHANGELOG.md](CHANGELOG.md). CI (`.github/workflows/ci.yml`) runs the tests in the image
   `ghcr.io/zystem/nim:2.4.2-alpine`, checks the JUnit XML with
   `tools/junit_check.py` of zystem/ci, runs the analyser on its own code, and
   checks `Signed-off-by:` on every commit of a pull request (DCO);
