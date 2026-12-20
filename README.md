@@ -1,0 +1,143 @@
+# nim-analyzer
+
+A static analyser for Nim that finds security faults (command and SQL
+injection, untrusted paths, secrets compared with `==`, swallowed exceptions,
+weak hashes) in the code as the compiler sees it after the semantic check.
+
+**Use it** to check your Nim code in CI and get SARIF for GitHub code scanning
+and JUnit XML for a pipeline. **Do not use it** as proof that code is safe: it
+follows untrusted input only inside one routine (see
+[docs/rules.md](docs/rules.md)), it is version 0.1.0, and it has no
+path-sensitive engine yet. It is not a style linter.
+
+## How it works
+
+```
+  PROJECT.nim ──► nim icconfig  (the toolchain's own nim: nim.cfg, config.nims)
+                       │ precompiled config
+                       ▼
+  nim-analyzer ──► Nim compiler front end, linked as a library
+                   (parse, sem, sempass2 — the same as `nim check`)
+                       │ typed AST of every routine and every module's
+                       │ top-level code (hook: graph.strongSemCheck)
+                       ▼
+                   rules (src/nim_analyzer/checks.nim)
+                       │
+                       ▼
+                   text │ SARIF 2.1.0 │ JUnit XML │ exit code
+```
+
+The rules see resolved symbols, not names: `execShellCmd` is reported only
+when it is `os.execShellCmd`; templates and macros are expanded; default
+arguments are filled in (so `execProcess(cmd)` is known to use `/bin/sh`).
+
+## Try it
+
+Needs the Nim 2.4.0 toolchain (the analyser is built with, and checks code
+with, the compiler sources of that toolchain). Run on 2026-12-20, Linux amd64,
+Nim 2.4.0:
+
+```bash
+nimble build_analyzer
+```
+
+The binary is `build/nim-analyzer`. Check the example:
+
+```bash
+build/nim-analyzer examples/demo.nim
+```
+
+```
+examples/demo.nim:4:23: warning: [NA002 shell-exec-dynamic] os.execShellCmd runs a shell command built at run time
+examples/demo.nim:7:9: warning: [NA007 secret-compare] 'token' looks like a secret and is compared with ==
+examples/demo.nim:11:16: error: [NA003 command-injection] osproc.execCmd runs a shell command that holds untrusted input
+```
+
+The exit code is 1 (findings at or above `warning`). Line 4 is NA002 and not
+NA003: the input comes from `paramStr` through a parameter of `grepFor`, and
+0.1.0 does not follow input across calls.
+
+For CI, write SARIF and JUnit as well:
+
+```bash
+build/nim-analyzer --sarif:build/nim-analyzer.sarif --junit:build/nim-analyzer.xml src/myproject.nim
+```
+
+Next: the rules and what each one does not find, [docs/rules.md](docs/rules.md).
+
+## Command line
+
+```
+nim-analyzer [options] [compiler options] PROJECT.nim
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--format:text\|sarif` | `text` | what is printed on standard output |
+| `--sarif:FILE` | none | also write SARIF 2.1.0 |
+| `--junit:FILE` | none | also write JUnit XML: one test case per rule, one for the compilation |
+| `--fail-level:note\|warning\|error` | `warning` | the lowest level that makes the exit code 1 |
+| `--root:DIR` | current folder | paths in the output are relative to it |
+| `--include-dir:DIR` | none | analyse files under DIR too; may be repeated |
+| `--list-rules`, `--version`, `-h` | | print and exit |
+
+Only files under the folder of `PROJECT.nim` (and `--include-dir`) are
+analysed; the standard library and packages are compiled but not reported.
+Any other option is a compiler option (`-d:X`, `--path:DIR`) and is used to
+compile the project, as `nim check` would. Compiler hints and warnings are off
+unless `--hints` or `--warnings` is given.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | no finding at or above `--fail-level` |
+| 1 | such findings |
+| 2 | usage error, or the project does not compile: the analysis is incomplete (JUnit: the `compile` case is an error) |
+| 3 | internal error of the analyser |
+
+## Ways to install
+
+| Way | For |
+|---|---|
+| `nimble build_analyzer` in a clone | development and CI (the only way in 0.1.0) |
+
+There is no release, image or package yet.
+
+## Glossary
+
+- **typed AST**: the syntax tree after the compiler's semantic check: every
+  identifier is bound to a symbol and every node has a type.
+- **taint**: a value that holds untrusted input (see docs/rules.md).
+- **SARIF**: the JSON format for static analysis results that GitHub code
+  scanning reads.
+
+## Documents
+
+- Know: [docs/rules.md](docs/rules.md) (reference: every rule).
+- Contribute: `nimble test` builds the analyser and runs `tests/tanalyzer.nim`,
+  which runs it on `tests/fixtures/` and checks the SARIF and JUnit output with
+  parsers; the result is `build/test-results/tanalyzer.xml`. A line with
+  `# expect: NA003` in `tests/fixtures/bad.nim` must give exactly that finding.
+
+## Status and plan
+
+What was run (2026-12-20): `nimble test` (8 cases pass); the analyser on
+itself (no finding), on nim-globmatch (none), nim-promlite and nim-kubeclient
+(NA008 only), nim-hsm (the project has compiler errors of its own under
+`nim check` too, so the result there is incomplete). Not run: CI, macOS,
+Windows, any Nim other than 2.4.0.
+
+Plan, roughly in order:
+1. Input followed across calls (summaries of routines), into globals and fields.
+2. A path-sensitive engine in the manner of the clang static analyzer:
+   nil dereference, use after `=destroy`/`close`, unchecked results of C calls,
+   index out of range, resource leaks (files, sockets, processes).
+3. A query layer over the typed AST for user rules (in the manner of CodeQL).
+4. Rules for `cast`, `ptr`/`addr` escaping, `{.push checks: off.}`, and the
+   other unsafe parts of the language.
+5. CI, the OpenSSF badges and Scorecard, releases with provenance.
+
+Internals: `compiler/sempass2.nim` calls `graph.strongSemCheck` only when the
+compiler is built with `-d:drnim` (set in `src/config.nims`). The NimScript
+module graph the compiler makes for `config.nims` would then call a nil
+`compatibleProps`, so the configuration is evaluated by the toolchain's own
+`nim icconfig` and replayed (`conf.icPreparsedConfig`).

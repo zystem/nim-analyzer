@@ -1,0 +1,135 @@
+## Runs the built analyser on the fixtures and checks its SARIF and JUnit
+## output with parsers. A line "# expect: NA001" in a fixture means exactly one
+## finding of that rule on that line; no other finding is allowed.
+
+import std/[json, os, osproc, sets, streams, strutils, syncio, unittest,
+  xmlparser, xmltree]
+
+const
+  here = currentSourcePath.parentDir
+  bin = here.parentDir / "build" / "nim-analyzer"
+  fixtures = here / "fixtures"
+  outDir = here.parentDir / "build" / "test-results"
+
+createDir(outDir)
+let junitOut = newJUnitOutputFormatter(newFileStream(outDir / "tanalyzer.xml", fmWrite))
+addOutputFormatter(junitOut)
+addOutputFormatter(newConsoleOutputFormatter())
+
+proc run(args: openArray[string]): (string, int) =
+  let p = startProcess(bin, workingDir = here, args = args,
+                       options = {poStdErrToStdOut})
+  let output = p.outputStream.readAll()
+  let code = p.waitForExit()
+  p.close()
+  (output, code)
+
+proc expected(fixture: string): HashSet[string] =
+  ## "NA001@7" for each marker.
+  var n = 0
+  for line in lines(fixture):
+    inc n
+    let i = line.find("# expect: ")
+    if i >= 0:
+      for id in line[i + "# expect: ".len .. ^1].split({',', ' '}):
+        if id.len == 5 and id.startsWith("NA") and id[2..4].allCharsInSet(Digits):
+          result.incl id & "@" & $n
+
+proc sarifFindings(file: string): HashSet[string] =
+  let j = parseFile(file)
+  for r in j["runs"][0]["results"]:
+    let region = r["locations"][0]["physicalLocation"]["region"]
+    result.incl r["ruleId"].getStr & "@" & $region["startLine"].getInt
+
+proc analyse(name: string): tuple[code: int, sarif, junit: string] =
+  let sarif = outDir / name & ".sarif"
+  let junit = outDir / name & ".junit.xml"
+  removeFile(sarif)
+  removeFile(junit)
+  let (output, code) = run(["--sarif:" & sarif, "--junit:" & junit,
+                            "--format:text", "fixtures" / name & ".nim"])
+  checkpoint output
+  (code, sarif, junit)
+
+proc junitCases(file: string): seq[XmlNode] =
+  let x = loadXml(file)
+  doAssert x.tag == "testsuites"
+  for suite in x.findAll("testsuite"):
+    for tc in suite.findAll("testcase"):
+      result.add tc
+
+suite "fixtures":
+  test "bad.nim: every marked finding and nothing else":
+    let r = analyse("bad")
+    check r.code == 1
+    check fileExists(r.sarif)
+    check fileExists(r.junit)
+    let want = expected(fixtures / "bad.nim")
+    let got = sarifFindings(r.sarif)
+    check want.len == 18
+    for x in want - got: checkpoint "missing: " & x
+    for x in got - want: checkpoint "unexpected: " & x
+    check got == want
+
+  test "bad.nim: JUnit has a failing case for each rule with findings":
+    let r = analyse("bad")
+    var failing: HashSet[string]
+    var compileOk = false
+    for tc in junitCases(r.junit):
+      if tc.attr("name") == "compile":
+        compileOk = tc.child("error") == nil
+      elif tc.child("failure") != nil:
+        failing.incl tc.attr("classname").split('.')[^1]
+    check compileOk
+    # NA010 is a note: below the default --fail-level (warning).
+    check failing == toHashSet(["NA001", "NA002", "NA003", "NA004", "NA005",
+                                "NA006", "NA007", "NA008", "NA009"])
+
+  test "good.nim: no finding, exit 0":
+    let r = analyse("good")
+    check r.code == 0
+    check sarifFindings(r.sarif).len == 0
+    var failures = 0
+    for tc in junitCases(r.junit):
+      if tc.child("failure") != nil or tc.child("error") != nil: inc failures
+    check failures == 0
+
+  test "broken.nim: a compile error is exit 2 and a JUnit error":
+    let r = analyse("broken")
+    check r.code == 2
+    var compileError = false
+    for tc in junitCases(r.junit):
+      if tc.attr("name") == "compile": compileError = tc.child("error") != nil
+    check compileError
+
+suite "command line":
+  test "--fail-level:error ignores warnings":
+    let (_, code) = run(["--fail-level:error", "fixtures/good.nim"])
+    check code == 0
+    let (_, code2) = run(["--fail-level:error", "fixtures/bad.nim"])
+    check code2 == 1  # bad.nim has NA003 and NA005 (errors)
+
+  test "a usage error is exit 2":
+    let (_, code) = run(["--format:xml", "fixtures/good.nim"])
+    check code == 2
+    let (_, code2) = run(["fixtures/does-not-exist.nim"])
+    check code2 == 2
+
+  test "--list-rules names every rule":
+    let (output, code) = run(["--list-rules"])
+    check code == 0
+    for i in 1 .. 10:
+      check ("NA" & align($i, 3, '0')) in output
+
+suite "docs":
+  test "docs/rules.md has a section for every rule":
+    let (output, code) = run(["--list-rules"])
+    check code == 0
+    let page = readFile(here.parentDir / "docs" / "rules.md")
+    for line in output.splitLines:
+      let w = line.splitWhitespace
+      if w.len < 2: continue
+      # "## NA001 shell-exec"
+      check ("## " & w[0] & " " & w[1]) in page
+
+junitOut.close()
