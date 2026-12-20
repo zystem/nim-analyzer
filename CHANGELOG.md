@@ -22,6 +22,12 @@ so far.
   docs/security.md (threat model and assurance case).
 - Coding standard: the style check and a list of warnings are errors in the
   build of the analyser and of the tests.
+- Release builds are hardened (stack protector, `_FORTIFY_SOURCE=2`, PIE,
+  full RELRO, non-executable stack); CI checks the binary
+  (`tools/check_hardening.py`), that two builds are identical
+  (`tools/check_repeatable.py`), and that the tests cover at least 80 % of
+  the lines of `src/` (`tools/coverage.py`); dependency review on pull
+  requests.
 
 ### Fixed
 

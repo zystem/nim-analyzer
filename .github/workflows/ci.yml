@@ -38,6 +38,13 @@ jobs:
       # the analyser on its own code: no finding at or above warning
       - run: build/nim-analyzer --junit:build/self/self.xml --sarif:build/self/self.sarif src/nim_analyzer.nim
       - run: python3 -I .ci/tools/junit_check.py build/self self
+      # PIE, full RELRO, no executable stack, stack protector (docs/security.md)
+      - run: python3 -I tools/check_hardening.py build/nim-analyzer build/checks/hardening.xml
+      # two builds from the same tree give the same SHA-256
+      - run: python3 -I tools/check_repeatable.py build/checks/repeatable.xml
+      # line coverage of src/ by the tests, at least 80 %
+      - run: python3 -I tools/coverage.py 80 build/checks/coverage.xml
+      - run: python3 -I .ci/tools/junit_check.py build/checks hardening repeatable coverage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -45,6 +52,8 @@ jobs:
           path: |
             build/test-results
             build/self
+            build/checks
+            build/coverage.json
           retention-days: 14
 
   dco:

@@ -59,6 +59,11 @@ proc removeTmp() =
 
 proc posixExit(code: cint) {.importc: "_exit", header: "<unistd.h>", noreturn.}
 
+when defined(nimAnalyzerCoverage):
+  # _exit skips the atexit handler that writes the gcov counters; the build
+  # of tools/coverage.py writes them first.
+  proc gcovDump() {.importc: "__gcov_dump", cdecl.}
+
 proc die(msg: string) =
   stderr.writeLine "nim-analyzer: " & msg
   quit 2
@@ -175,6 +180,7 @@ proc onCompilerQuit() =
       discard "exit 2 below is the verdict; a missing output file shows the rest"
     flushFile(stdout)
     flushFile(stderr)
+    when defined(nimAnalyzerCoverage): gcovDump()
     posixExit(2)
 
 proc main() =

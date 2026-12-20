@@ -7,13 +7,15 @@ import std/[json, os, osproc, sets, streams, strutils, syncio, unittest,
 
 const
   here = currentSourcePath.parentDir
-  bin = here.parentDir / "build" / "nim-analyzer"
   fixtures = here / "fixtures"
   outDir = here.parentDir / "build" / "test-results"
   # The analyser's own output on the fixtures holds failures on purpose
   # (bad.nim); it goes to a sub-folder, so that a check of *.xml in outDir
   # reads only this program's results.
   fixtureOut = outDir / "fixtures"
+
+# The binary under test; tools/coverage.py points it at an instrumented build.
+let bin = getEnv("NIM_ANALYZER_BIN", here.parentDir / "build" / "nim-analyzer")
 
 createDir(fixtureOut)
 let junitOut = newJUnitOutputFormatter(newFileStream(outDir / "tanalyzer.xml", fmWrite))
