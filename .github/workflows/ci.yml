@@ -22,11 +22,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # tools/junit_check.py of zystem/ci, at the commit of its v0.1.0
+      # tools/junit_check.py of zystem/ci, at the commit of its v0.1.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: zystem/ci
-          ref: 767c83721ab8e03fbd7f039a14110a2822a662c7 # v0.1.0
+          ref: cb5dca8982178801a4f1a679f706a5150badbf60 # v0.1.1
           path: .ci
           persist-credentials: false
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -59,4 +59,4 @@ jobs:
   dco:
     permissions:
       contents: read
-    uses: zystem/ci/.github/workflows/dco.yml@767c83721ab8e03fbd7f039a14110a2822a662c7 # v0.1.0
+    uses: zystem/ci/.github/workflows/dco.yml@cb5dca8982178801a4f1a679f706a5150badbf60 # v0.1.1
