@@ -33,9 +33,9 @@ arguments are filled in (so `execProcess(cmd)` is known to use `/bin/sh`).
 
 ## Try it
 
-Needs the Nim 2.4.0 toolchain (the analyser is built with, and checks code
-with, the compiler sources of that toolchain). Run on 2026-12-20, Linux amd64,
-Nim 2.4.0:
+Needs a Nim 2.4 toolchain with its `compiler/` sources (the analyser is built
+with, and checks code with, the compiler of that toolchain): 2.4.0 and 2.4.2
+were run. Run on 2026-12-20, Linux amd64, Nim 2.4.0:
 
 ```bash
 nimble build_analyzer
@@ -113,18 +113,24 @@ There is no release, image or package yet.
 ## Documents
 
 - Know: [docs/rules.md](docs/rules.md) (reference: every rule).
-- Contribute: `nimble test` builds the analyser and runs `tests/tanalyzer.nim`,
+- Contribute: CI (`.github/workflows/ci.yml`) runs the tests in the image
+  `ghcr.io/zystem/nim:2.4.2-alpine`, checks the JUnit XML with
+  `tools/junit_check.py` of zystem/ci, runs the analyser on its own code, and
+  checks `Signed-off-by:` on every commit of a pull request (DCO);
+  `.github/workflows/scorecard.yml` runs OpenSSF Scorecard.
+  `nimble test` builds the analyser and runs `tests/tanalyzer.nim`,
   which runs it on `tests/fixtures/` and checks the SARIF and JUnit output with
   parsers; the result is `build/test-results/tanalyzer.xml`. A line with
   `# expect: NA003` in `tests/fixtures/bad.nim` must give exactly that finding.
 
 ## Status and plan
 
-What was run (2026-12-20): `nimble test` (8 cases pass); the analyser on
-itself (no finding), on nim-globmatch (none), nim-promlite and nim-kubeclient
+What was run (2026-12-20): `nimble test` (10 cases pass) on Nim 2.4.0 and,
+in the CI image `ghcr.io/zystem/nim:2.4.2-alpine`, on Nim 2.4.2; the analyser
+on itself (no finding), on nim-globmatch (none), nim-promlite and nim-kubeclient
 (NA008 only), nim-hsm (the project has compiler errors of its own under
-`nim check` too, so the result there is incomplete). Not run: CI, macOS,
-Windows, any Nim other than 2.4.0.
+`nim check` too, so the result there is incomplete). Not run: macOS, Windows,
+any Nim other than 2.4.0 and 2.4.2.
 
 Plan, roughly in order:
 1. Input followed across calls (summaries of routines), into globals and fields.
@@ -134,7 +140,7 @@ Plan, roughly in order:
 3. A query layer over the typed AST for user rules (in the manner of CodeQL).
 4. Rules for `cast`, `ptr`/`addr` escaping, `{.push checks: off.}`, and the
    other unsafe parts of the language.
-5. CI, the OpenSSF badges and Scorecard, releases with provenance.
+5. The OpenSSF badges, releases with provenance.
 
 Internals: `compiler/sempass2.nim` calls `graph.strongSemCheck` only when the
 compiler is built with `-d:drnim` (set in `src/config.nims`). The NimScript
