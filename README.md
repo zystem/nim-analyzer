@@ -141,10 +141,22 @@ Plan, roughly in order:
 2. A path-sensitive engine in the manner of the clang static analyzer:
    nil dereference, use after `=destroy`/`close`, unchecked results of C calls,
    index out of range, resource leaks (files, sockets, processes).
-3. A query layer over the typed AST for user rules (in the manner of CodeQL).
-4. Rules for `cast`, `ptr`/`addr` escaping, `{.push checks: off.}`, and the
+3. Branch coverage of Nim code (in the manner of gcov, but on the Nim
+   source): the same front end puts a counter on every branch of the typed
+   AST, after templates and macros are expanded, for the whole project: both
+   sides of every `if`/`elif`, the missing `else` included, every `of` of a
+   `case`, `while` entered or not, `try`/`except`, both outcomes of `and`/`or`
+   and of an `if` expression. Output: lcov and JSON per file, line and branch.
+   gcov on the C that Nim generates counts the compiler's own branches (bounds,
+   overflow and nil checks, the exception test after each call, destructors)
+   against the line, so its branch figure says nothing about the Nim code.
+   Searched on 2026-12-21: the nimble packages `coco` (gcov and lcov) and
+   `coverage` (a `{.cov.}` macro on the untyped AST of marked procs, explicit
+   branches only, last change 2021) do not do this.
+4. A query layer over the typed AST for user rules (in the manner of CodeQL).
+5. Rules for `cast`, `ptr`/`addr` escaping, `{.push checks: off.}`, and the
    other unsafe parts of the language.
-5. The OpenSSF badges, releases with provenance.
+6. The OpenSSF badges, releases with provenance.
 
 Internals: `compiler/sempass2.nim` calls `graph.strongSemCheck` only when the
 compiler is built with `-d:drnim` (set in `src/config.nims`). The NimScript
