@@ -18,7 +18,10 @@ so far.
 - Text, SARIF 2.1.0 and JUnit XML output; exit codes 0, 1, 2, 3.
 - CI in the image `ghcr.io/zystem/nim:2.4.2-alpine`, the analyser run on its
   own code, DCO, OpenSSF Scorecard, Dependabot for Actions.
-- SECURITY.md, GOVERNANCE.md, CONTRIBUTING.md.
+- SECURITY.md, GOVERNANCE.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md,
+  docs/security.md (threat model and assurance case).
+- Coding standard: the style check and a list of warnings are errors in the
+  build of the analyser and of the tests.
 
 ### Fixed
 

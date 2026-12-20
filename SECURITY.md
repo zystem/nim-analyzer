@@ -73,6 +73,14 @@ secret scanning and push protection are on.
 The analyser depends only on the Nim compiler and its standard library; the
 tests also use `db_connector` and `checksums`. The CI runs in an image pinned
 by digest and uses GitHub Actions pinned by commit hash; Dependabot proposes
-new versions of the Actions every week. A known vulnerability in a dependency
-is fixed or removed before the next release. The analyser runs on its own code
-in every CI run, and a finding is mended, never switched off.
+new versions of the Actions every week.
+
+- **A known vulnerability in a dependency** (the Nim toolchain, a test
+  dependency, an Action, the CI image), found by a report, Dependabot or
+  Scorecard: critical or high severity is fixed within 14 days (an update, or
+  a change that no longer uses the faulty part); medium within 60 days; low
+  before the next release. A release is not made while a finding of any
+  severity is open. A licence that is not OSI-approved is not accepted.
+- **A finding of analysis** (the compiler's warnings and style check, the
+  analyser on its own code): mended in the same pull request or the next one.
+  No finding is switched off.

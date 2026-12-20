@@ -1,0 +1,69 @@
+# Security (explanation)
+
+What nim-analyzer promises about security, what it does not, and why it is
+believed. To report a vulnerability see [SECURITY.md](../SECURITY.md). This
+page is also the project's assurance case.
+
+## Requirements for the user
+
+- **Analysing code runs it.** The analyser compiles the project as `nim check`
+  does. The toolchain's `nim` runs the project's `config.nims`, and the
+  compiler runs macros, `static:` blocks, `staticExec` and `gorge` with the
+  rights of the user who started the analyser. Analyse code you do not trust
+  only in a container or a VM that holds no secret, as you would build it.
+- **A clean result is not proof of safety.** The rules follow untrusted input
+  only inside one routine and have the limits written in
+  [rules.md](rules.md). Exit code 0 means "no finding the rules can see".
+- **Exit code 2 means the analysis is incomplete**: the project did not
+  compile, so code after the first error may not have been checked. Treat it
+  as a failure in CI, not as a pass.
+
+## Threat model
+
+The analyser is a command-line program. Its inputs are the command line, the
+project's source and configuration, and the toolchain. Its outputs are text on
+standard output, a SARIF file, a JUnit XML file and the exit code.
+
+| Threat | Countermeasure | Evidence |
+|---|---|---|
+| Hostile source makes the analyser run commands | Not prevented: the compiler runs compile-time code by design (see above). The analyser itself starts only the toolchain's `nim` (`nim icconfig`), with an argument list and no shell | `precompileConfig` in `src/nim_analyzer.nim`; the analyser's own rule NA001 on its code finds no shell call |
+| The analyser writes or deletes files it was not told to | Writes only the `--sarif` and `--junit` files (creating their folder) and one temporary folder from `createTempDir`, removed at exit | `writeOutput`, `removeTmp` in `src/nim_analyzer.nim`; tests "output folders" and "cannot write" |
+| A report carries markup that changes what a reader sees | SARIF is built with `std/json` and JUnit with `std/xmltree`, which escape every string | `src/nim_analyzer/report.nim`; the tests parse both files |
+| A file name with control characters changes a terminal (text output) | **Not handled yet**: the text output prints paths as they are. Use SARIF or JUnit for untrusted trees | known limit, 2026-12-20 |
+| A crash or hang on code that `nim check` accepts | The analyser runs the same compiler front end; a quit inside the compiler is exit 2, an internal error is exit 3, never a pass | the "broken" test; exit codes in the README |
+| A wrong verdict (a finding missed or invented) | Each rule has fixtures where every expected finding is marked (`# expect:`) and a clean fixture | `tests/fixtures/`, `tests/tanalyzer.nim` |
+| A weakness in a dependency | Only the Nim toolchain at run time; CI uses an image pinned by digest and Actions pinned by commit hash, updated by Dependabot | `.github/workflows/`, `.github/dependabot.yml` |
+| A compromised build | The jobs have the least permissions; no secret in CI (0 Actions secrets) | `.github/workflows/`, [SECURITY.md](../SECURITY.md) |
+
+## Secure design principles
+
+- **Least privilege**: the analyser needs no network and writes only where it
+  is told; the workflows have `contents: read` unless a job needs more.
+- **Economy of mechanism**: about 850 lines of Nim on top of the compiler's
+  own front end; parsing and type checking are not re-implemented.
+- **Fail closed**: an option it does not know, a project that does not
+  compile, an output it cannot write and an internal error all give a non-zero
+  exit code; none is reported as clean.
+- **No shell**: processes are started with an argument list
+  (`startProcess(cmd, args = ...)`), never through `/bin/sh`.
+- **Open design**: the rules and their limits are public in
+  [rules.md](rules.md).
+
+## Common weaknesses (CWE Top 25 that could apply)
+
+| Weakness | How it is held |
+|---|---|
+| OS command injection (CWE-78) | No shell; the one program started gets an argument list |
+| Path traversal (CWE-22) | Output paths are the user's own options; nothing is written from names found in the analysed code |
+| Out-of-bounds read or write (CWE-125, CWE-787) | Nim's bounds and overflow checks stay on in the release build (`-d:release`, not `-d:danger`); no sanitizer or fuzz run yet |
+| Uncontrolled resource use (CWE-400) | Bounded by the compiler's own limits; not tested against hostile input yet |
+| Improper neutralisation of output (CWE-116, CWE-150) | SARIF and JUnit are escaped; text output is not (see the threat model) |
+| Cryptographic and credential problems (CWE-327, CWE-798) | No cryptography, no credentials |
+
+## What was and was not run
+
+Run on 2026-12-21: the tests (10 cases), the analyser on its own code (no
+finding), a build with the style check and the warnings of
+[CONTRIBUTING.md](../CONTRIBUTING.md) as errors (no warning). Not run: fuzzing,
+AddressSanitizer, a review by a person other than the author, a third-party
+audit.
