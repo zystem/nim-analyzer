@@ -98,7 +98,10 @@ The analyser depends only on the Nim compiler and its standard library; the
 tests also use `db_connector` and `checksums`. A new dependency needs a reason
 in the pull request: what it does that the standard library does not, its
 licence, who maintains it. The GitHub Actions are pinned by commit hash and
-updated by Dependabot; the CI image is pinned by digest.
+updated by Renovate (`renovate.json`; Dependabot does not read nimble); the
+CI image is pinned by digest and Renovate proposes its patch versions.
+`db_connector` has no tags upstream, so no tool can watch it: check it by
+hand when you change the tests.
 
 ## Licence
 

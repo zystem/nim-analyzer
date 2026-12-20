@@ -17,7 +17,8 @@ so far.
   ([docs/rules.md](docs/rules.md)).
 - Text, SARIF 2.1.0 and JUnit XML output; exit codes 0, 1, 2, 3.
 - CI in the image `ghcr.io/zystem/nim:2.4.2-alpine`, the analyser run on its
-  own code, DCO, OpenSSF Scorecard, Dependabot for Actions.
+  own code, DCO, OpenSSF Scorecard, Dependabot for Actions
+  (replaced by Renovate, see below).
 - SECURITY.md, GOVERNANCE.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md,
   docs/security.md (threat model and assurance case).
 - Coding standard: the style check and a list of warnings are errors in the
@@ -28,6 +29,9 @@ so far.
   (`tools/check_repeatable.py`), and that the tests cover at least 80 % of
   the lines of `src/` (`tools/coverage.py`); dependency review on pull
   requests.
+- Renovate replaces Dependabot, which does not read nimble: Actions and the
+  zystem/ci workflows by commit hash, the CI image (patches of Nim 2.4), the
+  test dependency `checksums`.
 
 ### Fixed
 
