@@ -112,7 +112,9 @@ There is no release, image or package yet.
 
 ## Documents
 
-- Know: [docs/rules.md](docs/rules.md) (reference: every rule).
+- Know: [docs/rules.md](docs/rules.md) (reference: every rule);
+  [SECURITY.md](SECURITY.md) (how to report a vulnerability; analysing code
+  runs its compile-time code).
 - Contribute: CI (`.github/workflows/ci.yml`) runs the tests in the image
   `ghcr.io/zystem/nim:2.4.2-alpine`, checks the JUnit XML with
   `tools/junit_check.py` of zystem/ci, runs the analyser on its own code, and

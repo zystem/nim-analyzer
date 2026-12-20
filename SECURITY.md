@@ -1,0 +1,78 @@
+# Security policy
+
+## Report a vulnerability
+
+Do not open a public issue. Use GitHub's private report:
+<https://github.com/zystem/nim-analyzer/security/advisories/new>
+(the "Security" tab, "Report a vulnerability").
+
+Say which version you used (`nim-analyzer --version`), the Nim version, the
+command line, the code you analysed (or a small piece that shows it), and what
+happened. A report gets a first answer within 7 days (one active maintainer:
+this is a goal, not a promise).
+
+## What happens to a report
+
+1. The maintainer confirms the report privately (goal: within 7 days) and says
+   whether it counts (see below).
+2. The fix is made in a private branch of the advisory, with a regression
+   test; the reporter may check it.
+3. A release with the fix is made and the advisory is published, with a CVE
+   when GitHub assigns one. The goal is to publish within 90 days of the
+   report; a reporter who needs more or less time says so.
+4. The reporter is credited by name in the advisory, unless they ask not to be.
+
+Every report gets an answer, also when it is not a vulnerability. None has
+been reported so far (2026-12-20).
+
+## What counts
+
+**Analysing code runs it.** nim-analyzer compiles the project as `nim check`
+does: the project's `config.nims` is run by the toolchain's `nim`, and macros,
+`static:` blocks, `staticExec` and `gorge` run at compile time with the rights
+of the user who started the analyser. This is how Nim works, not a fault of the
+analyser, and it is not a sandbox. Analyse code you do not trust only in a
+container or a VM that holds no secret.
+
+A vulnerability here:
+
+- the analyser writes, reads or deletes a file other than the ones it is told
+  to (`--sarif`, `--junit`, its own temporary folder), or runs a program other
+  than the toolchain's `nim`;
+- its output (SARIF, JUnit XML, text) can be made to carry markup or escape
+  sequences that change what a reader of the report (GitHub code scanning, a
+  CI page, a terminal) shows or does;
+- a crash or a hang of the analyser on code that the same `nim check` accepts.
+
+Not a vulnerability, report it as a public issue: a missed finding or a false
+finding of a rule (the limits of each rule are in
+[docs/rules.md](docs/rules.md)).
+
+## Supported versions
+
+Only the latest release gets fixes, including security fixes; there is no
+release yet (version 0.1.0 is built from source, see the README). When a new
+release is made, the one before it gets no security updates any more.
+
+## Published data on vulnerabilities
+
+Each fixed vulnerability is published as a GitHub security advisory of this
+repository, with the versions affected and the version fixed:
+<https://github.com/zystem/nim-analyzer/security/advisories>. None so far
+(2026-12-20).
+
+## Secrets
+
+The project holds no secret: the workflows use only the automatic
+`GITHUB_TOKEN`, with the least permissions, and no key, token or password is in
+the repository or its settings (checked 2026-12-20: 0 Actions secrets). GitHub
+secret scanning and push protection are on.
+
+## Findings in dependencies and in the code
+
+The analyser depends only on the Nim compiler and its standard library; the
+tests also use `db_connector` and `checksums`. The CI runs in an image pinned
+by digest and uses GitHub Actions pinned by commit hash; Dependabot proposes
+new versions of the Actions every week. A known vulnerability in a dependency
+is fixed or removed before the next release. The analyser runs on its own code
+in every CI run, and a finding is mended, never switched off.
