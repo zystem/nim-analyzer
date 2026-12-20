@@ -1,0 +1,71 @@
+# Contributing
+
+Bugs, missed findings, false findings and ideas go to the issue tracker:
+<https://github.com/zystem/nim-analyzer/issues>. A vulnerability goes to the
+private channel in [SECURITY.md](SECURITY.md), not to a public issue.
+
+## Quick start for development
+
+You need a Nim 2.4 toolchain with its `compiler/` sources (2.4.0 and 2.4.2
+were run), a C compiler and git.
+
+```sh
+git clone https://github.com/zystem/nim-analyzer
+cd nim-analyzer
+nimble install --depsOnly -y
+nimble test      # builds build/nim-analyzer and runs tests/tanalyzer.nim
+```
+
+The verdict is the exit code (0) and the JUnit report
+`build/test-results/tanalyzer.xml` (10 test cases, none failed or in error on
+2026-12-20). CI checks the report with `tools/junit_check.py` of
+[zystem/ci](https://github.com/zystem/ci).
+
+## Change the code
+
+1. Fork, branch from `main`, make the change, open a pull request. One pull
+   request does one thing.
+2. **A change in behaviour comes with a test in the same pull request.**
+   - A new rule or a new sink: a line with `# expect: NAxxx` in
+     `tests/fixtures/bad.nim` that must give exactly that finding.
+   - A fixed false finding: a case in `tests/fixtures/good.nim`.
+3. A new rule also gets its section `## NAxxx name` in
+   [docs/rules.md](docs/rules.md) (a test fails without it). A new option or
+   message gets its line in the README and the changelog.
+4. Before you push, run `nimble test` and the analyser on its own code:
+
+   ```sh
+   build/nim-analyzer src/nim_analyzer.nim
+   ```
+
+   It must print nothing and exit 0.
+
+CI runs the same in the image `ghcr.io/zystem/nim:2.4.2-alpine`. All required
+checks must pass; none is switched off, loosened or skipped to get a pass.
+
+## Developer Certificate of Origin (sign-off)
+
+Every commit of a pull request carries a `Signed-off-by` line. It says that
+you have the right to submit the change under the MIT licence and agree to the
+Developer Certificate of Origin 1.1 (<https://developercertificate.org>).
+
+- Add it with `git commit -s`. It looks like
+  `Signed-off-by: Your Name <you@example.com>`, with the email of the commit's
+  author or committer.
+- The check `dco / Signed-off-by` fails a pull request with a commit that has
+  no sign-off.
+- To add it to commits you have already made: `git rebase --signoff main`,
+  then push again.
+
+## Dependencies
+
+The analyser depends only on the Nim compiler and its standard library; the
+tests also use `db_connector` and `checksums`. A new dependency needs a reason
+in the pull request: what it does that the standard library does not, its
+licence, who maintains it. The GitHub Actions are pinned by commit hash and
+updated by Dependabot; the CI image is pinned by digest.
+
+## Licence
+
+By contributing you agree that your contribution is licensed under the MIT
+licence of the project (see [LICENSE](LICENSE)).
