@@ -43,6 +43,28 @@ The verdict is the exit code (0) and the JUnit report
 CI runs the same in the image `ghcr.io/zystem/nim:2.4.2-alpine`. All required
 checks must pass; none is switched off, loosened or skipped to get a pass.
 
+## Coding standard
+
+- Nim's own style ([NEP 1](https://nim-lang.org/docs/nep1.html)), checked by
+  the compiler: `--styleCheck:error`.
+- These warnings are errors: Deprecated, UnusedImport, ProveInit,
+  UnsafeDefault, UnsafeSetLen, CaseTransition, ObservableStores,
+  ResultShadowed, BareExcept, ImplicitTemplateRedefinition, HoleEnumConv,
+  AnyEnumConv, StdPrefix, UnreachableCode, UnreachableElse, Uninit,
+  CStringConv, EnumConv, User. The list is in `src/config.nims` for the
+  analyser and in `nim_analyzer.nimble` for the test program (there without
+  the warnings that std/unittest's own templates raise; the file says which).
+  Nim reports them for this package only, not for the compiler sources it
+  links.
+- The analyser is clean on its own code (no finding at or above `warning`).
+- No shell: a process is started with an argument list. No new dependency
+  without a reason (see "Dependencies").
+- A finding of the compiler or the analyser is mended in the code, never
+  switched off.
+
+The checks run in every `nimble build_analyzer` and `nimble test`, so a
+pull request that breaks the standard fails CI.
+
 ## Developer Certificate of Origin (sign-off)
 
 Every commit of a pull request carries a `Signed-off-by` line. It says that

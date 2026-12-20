@@ -1,5 +1,8 @@
 # nim-analyzer
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18439/badge)](https://www.bestpractices.dev/projects/18439)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/zystem/nim-analyzer/badge)](https://scorecard.dev/viewer/?uri=github.com/zystem/nim-analyzer)
+
 A static analyser for Nim that finds security faults (command and SQL
 injection, untrusted paths, secrets compared with `==`, swallowed exceptions,
 weak hashes) in the code as the compiler sees it after the semantic check.
@@ -114,7 +117,9 @@ There is no release, image or package yet.
 
 - Know: [docs/rules.md](docs/rules.md) (reference: every rule);
   [SECURITY.md](SECURITY.md) (how to report a vulnerability; analysing code
-  runs its compile-time code).
+  runs its compile-time code); [docs/security.md](docs/security.md)
+  (explanation: threat model and assurance case).
+- Behave: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - Contribute: [CONTRIBUTING.md](CONTRIBUTING.md) (tests, sign-off),
   [GOVERNANCE.md](GOVERNANCE.md) (who decides, access, if a maintainer cannot
   go on), [CHANGELOG.md](CHANGELOG.md). CI (`.github/workflows/ci.yml`) runs the tests in the image
