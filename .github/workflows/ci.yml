@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Nim 2.4.2 from ghcr.io/zystem/nim (github.com/zystem/nim-alpine), pinned by
+    # digest. The image holds the toolchain's compiler/ sources, which the
+    # analyser links as a library.
+    name: test (Nim 2.4.2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: ghcr.io/zystem/nim:2.4.2-alpine@sha256:cf5ea1b07d979a70b8dc0aec4481981bd345ddbc9306c3092d703e2e565f93d4
+    steps:
+      - run: apk add --no-cache gcc musl-dev git python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # tools/junit_check.py of zystem/ci, at the commit of its v0.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zystem/ci
+          ref: 767c83721ab8e03fbd7f039a14110a2822a662c7 # v0.1.0
+          path: .ci
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: nimble install --depsOnly -y
+      - run: nimble test
+      # the exit code is the first verdict; the XML is the second (a result
+      # file that is missing or not closed fails)
+      - run: python3 -I .ci/tools/junit_check.py build/test-results tanalyzer
+      # the analyser on its own code: no finding at or above warning
+      - run: build/nim-analyzer --junit:build/self/self.xml --sarif:build/self/self.sarif src/nim_analyzer.nim
+      - run: python3 -I .ci/tools/junit_check.py build/self self
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results
+          path: |
+            build/test-results
+            build/self
+          retention-days: 14
+
+  dco:
+    permissions:
+      contents: read
+    uses: zystem/ci/.github/workflows/dco.yml@767c83721ab8e03fbd7f039a14110a2822a662c7 # v0.1.0

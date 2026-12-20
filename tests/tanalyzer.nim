@@ -10,8 +10,12 @@ const
   bin = here.parentDir / "build" / "nim-analyzer"
   fixtures = here / "fixtures"
   outDir = here.parentDir / "build" / "test-results"
+  # The analyser's own output on the fixtures holds failures on purpose
+  # (bad.nim); it goes to a sub-folder, so that a check of *.xml in outDir
+  # reads only this program's results.
+  fixtureOut = outDir / "fixtures"
 
-createDir(outDir)
+createDir(fixtureOut)
 let junitOut = newJUnitOutputFormatter(newFileStream(outDir / "tanalyzer.xml", fmWrite))
 addOutputFormatter(junitOut)
 addOutputFormatter(newConsoleOutputFormatter())
@@ -42,8 +46,8 @@ proc sarifFindings(file: string): HashSet[string] =
     result.incl r["ruleId"].getStr & "@" & $region["startLine"].getInt
 
 proc analyse(name: string): tuple[code: int, sarif, junit: string] =
-  let sarif = outDir / name & ".sarif"
-  let junit = outDir / name & ".junit.xml"
+  let sarif = fixtureOut / name & ".sarif"
+  let junit = fixtureOut / name & ".junit.xml"
   removeFile(sarif)
   removeFile(junit)
   let (output, code) = run(["--sarif:" & sarif, "--junit:" & junit,
@@ -114,6 +118,21 @@ suite "command line":
     check code == 2
     let (_, code2) = run(["fixtures/does-not-exist.nim"])
     check code2 == 2
+
+  test "--sarif and --junit create their folder":
+    let dir = fixtureOut / "new" / "deeper"
+    removeDir(fixtureOut / "new")
+    let (_, code) = run(["--sarif:" & dir / "g.sarif", "--junit:" & dir / "g.xml",
+                         "fixtures/good.nim"])
+    check code == 0
+    check fileExists(dir / "g.sarif")
+    check fileExists(dir / "g.xml")
+
+  test "an output file that cannot be written is exit 2":
+    # a regular file where a folder is needed
+    writeFile(fixtureOut / "plain", "")
+    let (_, code) = run(["--junit:" & fixtureOut / "plain" / "x.xml", "fixtures/good.nim"])
+    check code == 2
 
   test "--list-rules names every rule":
     let (output, code) = run(["--list-rules"])

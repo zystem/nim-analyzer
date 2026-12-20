@@ -143,14 +143,24 @@ proc onBody(g: ModuleGraph; owner: PSym; body: PNode) {.nimcall.} =
 
 proc alwaysCompatible(g: ModuleGraph; f, a: PType): bool {.nimcall.} = true
 
+proc writeOutput(file, content: string) =
+  ## A file that cannot be written is exit 2, never the "findings" exit 1 of
+  ## an unhandled exception.
+  try:
+    let dir = file.parentDir
+    if dir.len > 0: createDir(dir)
+    writeFile(file, content)
+  except IOError, OSError:
+    die "cannot write " & file & ": " & getCurrentExceptionMsg()
+
 proc emit(errs: int) =
   var fs = ctx.findings
   fs.sort()
   case opts.format
   of "sarif": echo pretty(sarif(fs, root))
   else: stdout.write text(fs, root)
-  if opts.sarifFile.len > 0: writeFile(opts.sarifFile, pretty(sarif(fs, root)) & "\n")
-  if opts.junitFile.len > 0: writeFile(opts.junitFile, junit(fs, root, opts.failLevel, errs))
+  if opts.sarifFile.len > 0: writeOutput(opts.sarifFile, pretty(sarif(fs, root)) & "\n")
+  if opts.junitFile.len > 0: writeOutput(opts.junitFile, junit(fs, root, opts.failLevel, errs))
 
 proc onCompilerQuit() =
   ## The compiler calls `quit 1` by itself on a fatal error. Exit code 1 means
