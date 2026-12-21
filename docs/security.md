@@ -12,7 +12,8 @@ page is also the project's assurance case.
   rights of the user who started the analyser. Analyse code you do not trust
   only in a container or a VM that holds no secret, as you would build it.
 - **A clean result is not proof of safety.** The rules follow untrusted input
-  only inside one routine and have the limits written in
+  through locals and the project's own routines, not through globals, fields
+  or closures, and have the limits written in
   [rules.md](rules.md). Exit code 0 means "no finding the rules can see".
 - **Exit code 2 means the analysis is incomplete**: the project did not
   compile, so code after the first error may not have been checked. Treat it

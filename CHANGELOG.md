@@ -33,6 +33,13 @@ so far.
   zystem/ci workflows by commit hash, the CI image (patches of Nim 2.4), the
   test dependency `checksums`.
 
+- Untrusted input is followed across the calls of the project's routines:
+  each routine gets a summary (parameters that reach the result, `var`
+  parameters and the sinks of NA003, NA005, NA006), computed again until none
+  changes. A call that passes input to such a parameter is reported at the
+  call, with the routines on the way. A routine returning input, or writing it
+  into a `var` parameter, is a source to its callers.
+
 ### Fixed
 
 - `--sarif` and `--junit` into a folder that does not exist: the folder is now

@@ -52,6 +52,45 @@ proc weak(s: string): string =
   echo rand(10)                                          # expect: NA010
   $toMD5(s)                                              # expect: NA009
 
+# --- across routines: a parameter is followed into the callee ---------------
+
+proc runIt(cmd: string) =
+  discard execShellCmd(cmd)                              # expect: NA002
+
+proc userArg(): string = paramStr(1)
+
+proc readName(s: var string) =
+  s = getEnv("NAME")
+
+proc deleteIt(path: string) =
+  removeFile(path)
+
+proc cleanup(dir: string) =
+  deleteIt(dir & "/tmp")
+
+proc findUser(db: DbConn; name: string): seq[Row] =
+  db.getAllRows(sql("select * from u where n = '" & name & "'"))  # expect: NA004
+
+proc constant(x: string): string = "ls"
+
+proc quoted(x: string): string = quoteShell(x)
+
+proc rec(s: string; n: int): string =
+  if n == 0: s else: rec(s, n - 1)
+
+proc across(db: DbConn) =
+  runIt(paramStr(1))                                     # expect: NA003
+  discard execShellCmd("echo " & userArg())              # expect: NA003
+  var name = ""
+  readName(name)
+  discard execShellCmd("echo " & name)                   # expect: NA003
+  cleanup(paramStr(2))                                   # expect: NA006
+  discard findUser(db, paramStr(3))                      # expect: NA005
+  discard execShellCmd(rec(paramStr(4), 3))              # expect: NA003
+  # The summaries are exact: the input does not reach these commands.
+  discard execShellCmd(constant(paramStr(5)))            # expect: NA002
+  discard execShellCmd("ls " & quoted(paramStr(6)))      # expect: NA002
+
 shell()
 injection()
 paths()
