@@ -79,7 +79,7 @@ nim-analyzer [options] [compiler options] PROJECT.nim
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--format:text\|sarif` | `text` | what is printed on standard output |
+| `--format:text\|sarif` | `text` | what is printed on standard output; in text, control characters in paths and messages are written as `\xHH` (see [docs/security.md](docs/security.md)) |
 | `--sarif:FILE` | none | also write SARIF 2.1.0 |
 | `--junit:FILE` | none | also write JUnit XML: one test case per rule, one for the compilation |
 | `--fail-level:note\|warning\|error` | `warning` | the lowest level that makes the exit code 1 |

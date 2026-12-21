@@ -50,3 +50,8 @@ so far.
 - `--sarif` and `--junit` into a folder that does not exist: the folder is now
   created; a file that cannot be written gives exit code 2 (it was an
   unhandled exception, exit code 1).
+- The text output (and the text that JUnit embeds) printed paths and messages
+  as they were: a file name with control characters could clear or rewrite
+  lines in a terminal and made the JUnit file invalid XML. Control characters,
+  bytes that are not UTF-8 and the bidi controls are now written as `\xHH` or
+  `\u{HHHH}`. SARIF was already escaped.
