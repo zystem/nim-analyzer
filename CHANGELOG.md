@@ -39,6 +39,11 @@ so far.
   changes. A call that passes input to such a parameter is reported at the
   call, with the routines on the way. A routine returning input, or writing it
   into a `var` parameter, is a source to its callers.
+- Untrusted input is followed through global variables and fields of objects
+  (one place per field of a type, not per object) and into closures and
+  nested routines (checked as a part of the outer routine). A routine that
+  writes a parameter into a global or a field passes input on when a caller
+  passes input.
 
 ### Fixed
 

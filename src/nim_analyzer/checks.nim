@@ -19,10 +19,12 @@ type
   Summary = object
     ret: Labels                 ## labels that reach the result
     varOut: Table[int, Labels]  ## var parameter -> labels that reach it
+    heapOut: Table[int, Labels] ## global or field -> parameters written into it
     sinks: seq[SinkUse]
 
   Flow = object
     labels: Table[int, Labels]
+    heapOut: Table[int, Labels]
 
   Ctx* = ref object
     conf*: ConfigRef
@@ -33,6 +35,9 @@ type
     bodies: seq[(PSym, PNode)]  ## every body of the project, in the order seen
     bodyOf: Table[int, int]     ## routine -> its index in `bodies`
     summaries: Table[int, Summary]
+    heap: Table[int, Labels]    ## global or field -> {untrusted} once input is
+                                ## written into it anywhere in the project
+    heapChanged: bool
 
   Sink = object
     modules: seq[string]
@@ -220,6 +225,13 @@ proc report(c: Ctx; rule: RuleId; info: TLineInfo; msg: string;
 # inside it; a call to a routine of the project uses the summary instead of
 # the body. The summaries are computed again until none changes; then one last
 # pass reports.
+#
+# A global variable and a field of an object (one per field of the type, not
+# per object) are locations shared by the whole project: input written into
+# one anywhere is seen at every read. A parameter written into one goes into
+# the routine's summary, and the caller turns it into input when it passes
+# input. The body of a routine declared inside another one (a closure) is part
+# of the outer routine's flow, so a captured variable keeps its labels.
 
 const untrusted = 0'u8
 
@@ -257,6 +269,26 @@ proc summarised(c: Ctx; s: PSym): bool =
   ## A routine of the project whose body was seen: its summary is used.
   s != nil and s.key in c.bodyOf
 
+proc isGlobal(s: PSym): bool =
+  s != nil and s.kind in {skVar, skLet} and sfGlobal in s.flags
+
+proc fieldOf(n: PNode): PSym =
+  ## The field of `x.f` (also a checked field of a case object), or nil.
+  var n = n
+  if n.kind == nkCheckedFieldExpr and n.len > 0: n = n[0]
+  if n.kind == nkDotExpr and n.len > 1 and n[1].kind == nkSym and
+      n[1].sym.kind == skField:
+    n[1].sym
+  else: nil
+
+proc nestedBody(c: Ctx; n: PNode): PNode =
+  ## The body of a routine declared inside another routine, or nil.
+  if n.len > namePos and n[namePos].kind == nkSym:
+    let s = n[namePos].sym
+    if s.owner != nil and s.owner.kind in routineKinds and s.key in c.bodyOf:
+      return c.bodies[c.bodyOf[s.key]][1]
+  nil
+
 proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels
 
 proc mapLabels(c: Ctx; f: Flow; call: PNode; ls: Labels): Labels =
@@ -269,7 +301,9 @@ proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
   if n == nil: return {}
   case n.kind
   of nkSym:
-    return f.labels.getOrDefault(n.sym.key)
+    result = f.labels.getOrDefault(n.sym.key)
+    if isGlobal(n.sym): result = result + c.heap.getOrDefault(n.sym.key)
+    return
   of nkEmpty, nkNone, nkLiterals, nkNilLit, nkType, nkProcDef, nkFuncDef,
      nkMethodDef, nkIteratorDef, nkLambda, nkDo:
     return {}
@@ -283,55 +317,97 @@ proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
     return {}
   if c.summarised(s):
     return c.mapLabels(f, n, c.summaries.getOrDefault(s.key).ret)
+  # A field is a place of its own: what the object around it holds is not
+  # what the field holds.
+  let fld = fieldOf(n)
+  if fld != nil: return c.heap.getOrDefault(fld.key)
   let first = if s != nil: 1 else: 0
   for i in first ..< n.safeLen:
     result = result + c.labelsOf(f, n[i])
 
 proc tainted(c: Ctx; f: Flow; n: PNode): bool = untrusted in c.labelsOf(f, n)
 
-proc addLabels(f: var Flow; s: PSym; ls: Labels): bool =
+proc writeLoc(c: Ctx; f: var Flow; k: int; ls: Labels) =
+  ## Labels written into a global or a field.
+  if untrusted in ls and untrusted notin c.heap.getOrDefault(k):
+    c.heap[k] = {untrusted}
+    c.heapChanged = true
+  let ps = ls - {untrusted}
+  if ps != {}:
+    let old = f.heapOut.getOrDefault(k)
+    if not (ps <= old): f.heapOut[k] = old + ps
+
+proc addLabels(c: Ctx; f: var Flow; s: PSym; ls: Labels): bool =
   if s == nil or ls == {} or
       s.kind notin {skVar, skLet, skResult, skForVar, skParam, skTemp}:
     return false
+  if isGlobal(s): c.writeLoc(f, s.key, ls)
   let old = f.labels.getOrDefault(s.key)
   if ls <= old: return false
   f.labels[s.key] = old + ls
   true
 
+proc assign(c: Ctx; f: var Flow; lhs: PNode; ls: Labels): bool =
+  ## `lhs = value`: the variable at the root, and the outermost field on the
+  ## way (`x.f[i] = v` and `x.f = v` write the field f).
+  if ls == {}: return false
+  var n = lhs
+  while true:
+    let fld = fieldOf(n)
+    if fld != nil:
+      c.writeLoc(f, fld.key, ls)
+      break
+    if n.kind in {nkBracketExpr, nkHiddenDeref, nkDerefExpr, nkHiddenAddr, nkAddr,
+                  nkHiddenStdConv, nkHiddenSubConv, nkConv} and n.len > 0:
+      n = if n.kind in {nkHiddenStdConv, nkHiddenSubConv, nkConv}: n[^1] else: n[0]
+    else: break
+  c.addLabels(f, rootSym(lhs), ls)
+
 proc propagate(c: Ctx; f: var Flow; n: PNode): bool =
   ## One pass over `n`; true when a symbol got a new label.
   if n == nil: return false
   case n.kind
-  of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkMacroDef, nkTemplateDef,
-     nkConverterDef, nkTypeSection:
+  of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkConverterDef, nkLambda, nkDo:
+    let b = c.nestedBody(n)
+    return b != nil and c.propagate(f, b)
+  of nkMacroDef, nkTemplateDef, nkTypeSection:
     return false
   of nkIdentDefs, nkVarTuple:
     if n.len >= 2:
       let ls = c.labelsOf(f, n[^1])
       for i in 0 ..< n.len - 2:
-        if n[i].kind == nkSym and f.addLabels(n[i].sym, ls): result = true
+        if n[i].kind == nkSym and c.addLabels(f, n[i].sym, ls): result = true
   of nkAsgn, nkFastAsgn, nkSinkAsgn:
-    if f.addLabels(rootSym(n[0]), c.labelsOf(f, n[1])): result = true
+    if c.assign(f, n[0], c.labelsOf(f, n[1])): result = true
+  of nkObjConstr:
+    for i in 1 ..< n.len:
+      let x = n[i]
+      if x.kind == nkExprColonExpr and x.len == 2 and x[0].kind == nkSym and
+          x[0].sym.kind == skField:
+        c.writeLoc(f, x[0].sym.key, c.labelsOf(f, x[1]))
   of nkForStmt:
     let ls = c.labelsOf(f, n[^2])
     for i in 0 ..< n.len - 2:
       let v = n[i]
-      if v.kind == nkSym and f.addLabels(v.sym, ls): result = true
+      if v.kind == nkSym and c.addLabels(f, v.sym, ls): result = true
       elif v.kind == nkVarTuple:
         for x in v:
-          if x.kind == nkSym and f.addLabels(x.sym, ls): result = true
+          if x.kind == nkSym and c.addLabels(f, x.sym, ls): result = true
   of nkCallKinds:
     let s = callee(n)
     if c.summarised(s):
-      # what the callee writes into its var parameters
-      for j, ls in c.summaries.getOrDefault(s.key).varOut:
-        if j < n.len and f.addLabels(rootSym(n[j]), c.mapLabels(f, n, ls)):
+      let sm = c.summaries.getOrDefault(s.key)
+      # what the callee writes into its var parameters, globals and fields
+      for j, ls in sm.varOut:
+        if j < n.len and c.assign(f, n[j], c.mapLabels(f, n, ls)):
           result = true
+      for k, ls in sm.heapOut:
+        c.writeLoc(f, k, c.mapLabels(f, n, ls))
     elif s != nil and n.len > 2 and firstParamIsVar(s) and isStringish(n[1].typ):
       # add(s, x), s &= x, insert(s, x): the first argument is a `var` string.
       var ls: Labels
       for i in 2 ..< n.len: ls = ls + c.labelsOf(f, n[i])
-      if f.addLabels(rootSym(n[1]), ls): result = true
+      if c.assign(f, n[1], ls): result = true
   else: discard
   for i in 0 ..< n.safeLen:
     if c.propagate(f, n[i]): result = true
@@ -352,7 +428,8 @@ proc addSink(sm: var Summary; u: SinkUse) =
   sm.sinks.add u
 
 proc sameSummary(a, b: Summary): bool =
-  if a.ret != b.ret or a.varOut != b.varOut or a.sinks.len != b.sinks.len:
+  if a.ret != b.ret or a.varOut != b.varOut or a.heapOut != b.heapOut or
+      a.sinks.len != b.sinks.len:
     return false
   for u in a.sinks:
     var found = false
@@ -525,9 +602,14 @@ proc visit(c: Ctx; f: Flow; n: PNode; anchor: TLineInfo; sm: var Summary;
            report: bool) =
   if n == nil: return
   case n.kind
-  of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkMacroDef, nkTemplateDef,
-     nkConverterDef:
-    return # bodies of routines arrive on their own
+  of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkConverterDef, nkLambda, nkDo:
+    # A nested routine is checked with the outer routine's flow (what it
+    # captures); every routine is also checked on its own.
+    let b = c.nestedBody(n)
+    if b != nil: c.visit(f, b, anchor, sm, report)
+    return
+  of nkMacroDef, nkTemplateDef:
+    return
   else: discard
   # A node expanded from a template outside the project is reported at the
   # nearest enclosing node that is in the project.
@@ -554,6 +636,7 @@ proc summarise(c: Ctx; owner: PSym; body: PNode): Summary =
   c.visit(f, body, anchorOf(owner, body), result, report = false)
   let r = resultSym(owner)
   if r != nil: result.ret = f.labels.getOrDefault(r.key)
+  result.heapOut = f.heapOut
   for i in 1 .. 255:
     let p = paramSym(owner, i)
     if p == nil: break
@@ -580,15 +663,22 @@ proc finish*(c: Ctx) =
   var rounds = 0
   while rounds < 50:
     inc rounds
+    c.heapChanged = false
     var changed = false
     for (owner, body) in c.bodies:
-      if not owner.isRoutine: continue
+      if not owner.isRoutine:
+        discard c.computeFlow(owner, body)  # a module's top level writes globals
+        continue
       let sm = c.summarise(owner, body)
       if not sameSummary(sm, c.summaries.getOrDefault(owner.key)):
         c.summaries[owner.key] = sm
         changed = true
-    if not changed: break
+    if not changed and not c.heapChanged: break
   for (owner, body) in c.bodies:
+    # A nested routine is reported inside its outer routine, where what it
+    # captures has its labels.
+    if owner.isRoutine and owner.owner != nil and owner.owner.kind in routineKinds:
+      continue
     let f = c.computeFlow(owner, body)
     var sm: Summary
     c.visit(f, body, anchorOf(owner, body), sm, report = true)

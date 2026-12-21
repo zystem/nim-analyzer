@@ -41,9 +41,26 @@ routine outside the project (the standard library, a package) has no summary:
 its result counts as holding the input of any of its arguments that are
 strings, and its body is not looked into.
 
-**Not followed (0.1.0):** a global variable, a field of an object, a closure
-or a routine called through a `proc` value or a method. Such a flow gives
-NA002 or NA004 at most, never NA003 or NA005.
+**Globals, fields, closures.** A global variable and a field of an object
+are places shared by the whole project:
+
+- input written into a global (`lastArg = paramStr(1)` in one routine, also at
+  the top level of a module) is input at every read of it, in any routine;
+- input written into a field (`c.path = getEnv("CFG")`, `Config(path: ...)`,
+  `c.path.add x`) is input at every read of that field, **of any object of
+  that type**: the field is one place, not one per object. This can give a
+  finding for an object that never held input, but no flow is missed for
+  being in another object;
+- a routine that writes a parameter into a global or a field
+  (`proc setName(c: var Config; n: string) = c.name = n`) makes it input when
+  a caller passes input;
+- the body of a routine declared inside another one (a closure, a nested
+  `proc`, an anonymous `proc`) is checked as a part of the outer routine, so a
+  captured variable keeps what it holds there. The finding is reported once,
+  inside the outer routine.
+
+**Not followed (0.1.0):** a routine called through a `proc` value or a
+method. Such a flow gives NA002 or NA004 at most, never NA003 or NA005.
 
 ## NA001 shell-exec
 
