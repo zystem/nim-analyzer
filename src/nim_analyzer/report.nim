@@ -14,11 +14,63 @@ proc relPath(file, root: string): string =
   else:
     file
 
+proc utf8Len(s: string; i: int): int =
+  ## Length of the well-formed UTF-8 sequence at `i`, or 0 (also for an
+  ## overlong form, a surrogate and anything above U+10FFFF).
+  let b = s[i].ord
+  var n, lo, hi: int
+  case b
+  of 0xC2 .. 0xDF: (n, lo, hi) = (2, 0x80, 0xBF)
+  of 0xE0: (n, lo, hi) = (3, 0xA0, 0xBF)
+  of 0xED: (n, lo, hi) = (3, 0x80, 0x9F)
+  of 0xE1 .. 0xEC, 0xEE, 0xEF: (n, lo, hi) = (3, 0x80, 0xBF)
+  of 0xF0: (n, lo, hi) = (4, 0x90, 0xBF)
+  of 0xF1 .. 0xF3: (n, lo, hi) = (4, 0x80, 0xBF)
+  of 0xF4: (n, lo, hi) = (4, 0x80, 0x8F)
+  else: return 0
+  if i + n > s.len: return 0
+  if s[i + 1].ord notin lo .. hi: return 0
+  for k in i + 2 ..< i + n:
+    if s[k].ord notin 0x80 .. 0xBF: return 0
+  n
+
+proc escapeText*(s: string): string =
+  ## A file name or a message made safe for a terminal and for XML 1.0:
+  ## control characters (C0, DEL, C1), bytes that are not UTF-8 and the bidi
+  ## controls that reorder what a reader sees are written as `\xHH` or
+  ## `\u{HHHH}`; a backslash as `\\`. Printable UTF-8 is kept.
+  var i = 0
+  while i < s.len:
+    let b = s[i].ord
+    if b == ord('\\'):
+      result.add "\\\\"
+      inc i
+    elif b < 0x20 or b == 0x7F:
+      result.add "\\x" & toHex(b, 2)
+      inc i
+    elif b < 0x80:
+      result.add s[i]
+      inc i
+    else:
+      let n = utf8Len(s, i)
+      if n == 0:
+        result.add "\\x" & toHex(b, 2)
+        inc i
+        continue
+      var cp = b and (0xFF shr (n + 1))
+      for k in i + 1 ..< i + n: cp = (cp shl 6) or (s[k].ord and 0x3F)
+      if cp in 0x80 .. 0x9F or cp in 0x202A .. 0x202E or cp in 0x2066 .. 0x2069 or
+          cp in [0x200E, 0x200F, 0x061C, 0xFFFE, 0xFFFF]:
+        result.add "\\u{" & toHex(cp, 4) & "}"
+      else:
+        result.add s[i ..< i + n]
+      inc i, n
+
 proc text*(fs: seq[Finding]; root: string): string =
   for f in fs:
     let r = rules[f.rule]
-    result.add "$1:$2:$3: $4: [$5 $6] $7\n" % [relPath(f.file, root), $f.line,
-      $f.col, $f.level, $f.rule, r.name, f.message]
+    result.add "$1:$2:$3: $4: [$5 $6] $7\n" % [escapeText(relPath(f.file, root)),
+      $f.line, $f.col, $f.level, $f.rule, r.name, escapeText(f.message)]
 
 proc sarif*(fs: seq[Finding]; root: string): JsonNode =
   var rs = newJArray()

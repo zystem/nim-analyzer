@@ -142,6 +142,40 @@ suite "command line":
     for i in 1 .. 10:
       check ("NA" & align($i, 3, '0')) in output
 
+suite "output":
+  test "control characters in a path are escaped in text and JUnit":
+    # ESC sequences that clear a line and set the title, BEL, a raw 0x9B (CSI
+    # on 8-bit terminals), U+0085 and U+202E (right-to-left override) in UTF-8,
+    # a backslash; SARIF keeps the path exact (std/json escapes it).
+    let evil = "esc\e[2K\e]0;t\a\x9B\xC2\x85\xE2\x80\xAE\\x"
+    let dir = fixtureOut / evil
+    removeDir(dir)
+    createDir(dir)
+    writeFile(dir / "m.nim", "import std/os\ndiscard execShellCmd(\"ls\")\n")
+    let sarif = fixtureOut / "escape.sarif"
+    let junit = fixtureOut / "escape.junit.xml"
+    let (output, code) = run(["--root:" & fixtureOut, "--sarif:" & sarif,
+                              "--junit:" & junit, dir / "m.nim"])
+    checkpoint output
+    check code == 1
+    var raw = 0
+    for ch in output:
+      if (ch < ' ' and ch != '\n') or ch == '\x7F' or ch == '\x9B': inc raw
+    check raw == 0
+    check "\xE2\x80\xAE" notin output   # U+202E
+    check "\xC2\x85" notin output        # U+0085
+    check r"esc\x1B[2K\x1B]0;t\x07\x9B\u{0085}\u{202E}\\x/m.nim:2:" in output
+    # JUnit embeds the text: it must still be well-formed XML.
+    var embedded = ""
+    for tc in junitCases(junit):
+      if tc.attr("classname").endsWith("NA001"):
+        embedded = tc.child("failure").innerText
+    check r"\x1B[2K" in embedded
+    let uri = parseFile(sarif)["runs"][0]["results"][0]["locations"][0][
+      "physicalLocation"]["artifactLocation"]["uri"].getStr
+    check uri == evil / "m.nim"
+    removeDir(dir)
+
 suite "docs":
   test "docs/rules.md has a section for every rule":
     let (output, code) = run(["--list-rules"])

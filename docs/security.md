@@ -29,8 +29,8 @@ standard output, a SARIF file, a JUnit XML file and the exit code.
 |---|---|---|
 | Hostile source makes the analyser run commands | Not prevented: the compiler runs compile-time code by design (see above). The analyser itself starts only the toolchain's `nim` (`nim icconfig`), with an argument list and no shell | `precompileConfig` in `src/nim_analyzer.nim`; the analyser's own rule NA001 on its code finds no shell call |
 | The analyser writes or deletes files it was not told to | Writes only the `--sarif` and `--junit` files (creating their folder) and one temporary folder from `createTempDir`, removed at exit | `writeOutput`, `removeTmp` in `src/nim_analyzer.nim`; tests "output folders" and "cannot write" |
-| A report carries markup that changes what a reader sees | SARIF is built with `std/json` and JUnit with `std/xmltree`, which escape every string | `src/nim_analyzer/report.nim`; the tests parse both files |
-| A file name with control characters changes a terminal (text output) | **Not handled yet**: the text output prints paths as they are. Use SARIF or JUnit for untrusted trees | known limit, 2026-12-20 |
+| A report carries markup that changes what a reader sees | SARIF is built with `std/json`, which escapes every string, and JUnit with `std/xmltree`, which escapes markup; the text that JUnit embeds is escaped as in the next row, so the file stays well-formed XML 1.0 | `src/nim_analyzer/report.nim`; the tests parse both files |
+| A file name with control characters changes a terminal (text output) | The text output writes control characters (C0, DEL, C1), bytes that are not UTF-8 and the bidi controls (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C) as `\xHH` or `\u{HHHH}`, and a backslash as `\\`, in paths and messages | `escapeText` in `src/nim_analyzer/report.nim`; test "control characters in a path are escaped in text and JUnit" (fails without the escaping, run 2026-12-21) |
 | A crash or hang on code that `nim check` accepts | The analyser runs the same compiler front end; a quit inside the compiler is exit 2, an internal error is exit 3, never a pass | the "broken" test; exit codes in the README |
 | A wrong verdict (a finding missed or invented) | Each rule has fixtures where every expected finding is marked (`# expect:`) and a clean fixture | `tests/fixtures/`, `tests/tanalyzer.nim` |
 | A weakness in a dependency | Only the Nim toolchain at run time; CI uses an image pinned by digest and Actions pinned by commit hash, updated by Renovate | `.github/workflows/`, `renovate.json` |
@@ -59,7 +59,7 @@ standard output, a SARIF file, a JUnit XML file and the exit code.
 | Path traversal (CWE-22) | Output paths are the user's own options; nothing is written from names found in the analysed code |
 | Out-of-bounds read or write (CWE-125, CWE-787) | Nim's bounds and overflow checks stay on in the release build (`-d:release`, not `-d:danger`); no sanitizer or fuzz run yet |
 | Uncontrolled resource use (CWE-400) | Bounded by the compiler's own limits; not tested against hostile input yet |
-| Improper neutralisation of output (CWE-116, CWE-150) | SARIF and JUnit are escaped; text output is not (see the threat model) |
+| Improper neutralisation of output (CWE-116, CWE-150) | SARIF, JUnit and the text output are escaped (see the threat model) |
 | Cryptographic and credential problems (CWE-327, CWE-798) | No cryptography, no credentials |
 
 ## What was and was not run
