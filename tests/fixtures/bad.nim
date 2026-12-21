@@ -91,9 +91,55 @@ proc across(db: DbConn) =
   discard execShellCmd(constant(paramStr(5)))            # expect: NA002
   discard execShellCmd("ls " & quoted(paramStr(6)))      # expect: NA002
 
+# --- globals, fields of objects, closures ----------------------------------
+
+var lastArg = ""
+proc remember() = lastArg = paramStr(1)
+
+var saved = ""
+proc save(s: string) = saved = s
+
+let topArg = getEnv("TOP")
+
+type
+  Config = object
+    path, name, note: string
+  Opts = ref object
+    dir: string
+
+proc load(): Config = Config(path: getEnv("CFG"))
+proc setName(c: var Config; n: string) = c.name = n
+
+proc useConfig(c: Config) =
+  removeFile(c.path)                                     # expect: NA006
+  discard execShellCmd("echo " & c.name)                 # expect: NA003
+  discard execShellCmd(c.note)                           # expect: NA003
+
+proc useOpts(o: Opts) =
+  removeDir(o.dir)                  # only a constant is ever written into dir
+
+proc globalsFields() =
+  remember()
+  discard execShellCmd("echo " & lastArg)                # expect: NA003
+  save(getEnv("SAVED"))
+  discard execShellCmd(saved)                            # expect: NA003
+  discard execShellCmd(topArg)                           # expect: NA003
+  var c = load()
+  c.setName(paramStr(2))
+  c.note.add getEnv("NOTE")
+  useConfig(c)
+  useOpts(Opts(dir: "/tmp/x"))
+  let cmd = paramStr(3)
+  proc inner() =
+    discard execShellCmd(cmd)                            # expect: NA003
+  inner()
+  let f = proc () = discard execShellCmd("echo " & cmd)  # expect: NA003
+  f()
+
 shell()
 injection()
 paths()
 echo check("a", "b"), verify(@[], @[])
 swallow()
+globalsFields()
 echo weak("x")
