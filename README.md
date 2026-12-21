@@ -10,9 +10,10 @@ weak hashes) in the code as the compiler sees it after the semantic check.
 **Use it** to check your Nim code in CI and get SARIF for GitHub code scanning
 and JUnit XML for a pipeline. **Do not use it** as proof that code is safe: it
 follows untrusted input through local variables, globals, fields of objects,
-closures and across the calls of the project's own routines, but not through
-`proc` values or methods (see [docs/rules.md](docs/rules.md)), it is version
-0.1.0, and it has no path-sensitive engine yet. It is not a style linter.
+closures, `proc` values, methods and across the calls of the project's own
+routines, but not into a routine of the project that a routine outside it
+calls back (see [docs/rules.md](docs/rules.md)), it is version 0.1.0, and it
+has no path-sensitive engine yet. It is not a style linter.
 
 ## How it works
 
@@ -145,8 +146,10 @@ on itself (no finding), on nim-globmatch (none), nim-promlite and nim-kubeclient
 any Nim other than 2.4.0 and 2.4.2.
 
 Plan, roughly in order:
-1. Input followed through `proc` values and methods (across the calls of the
-   project's routines, globals, fields and closures: done, see docs/rules.md).
+1. Input followed into a routine of the project that a routine outside the
+   project calls back (`sequtils.apply(xs, check)`); across the project's
+   routines, globals, fields, closures, `proc` values and methods: done, see
+   docs/rules.md.
 2. A path-sensitive engine in the manner of the clang static analyzer:
    nil dereference, use after `=destroy`/`close`, unchecked results of C calls,
    index out of range, resource leaks (files, sockets, processes).

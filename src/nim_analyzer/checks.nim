@@ -4,7 +4,7 @@
 ## matches `os.execShellCmd` by its symbol and module, not by its name.
 
 import std/[sets, strutils, tables]
-import compiler/[ast, astalgo, lineinfos, msgs, options]
+import compiler/[ast, astalgo, lineinfos, msgs, options, types]
 import findings
 
 type
@@ -38,6 +38,8 @@ type
     heap: Table[int, Labels]    ## global or field -> {untrusted} once input is
                                 ## written into it anywhere in the project
     heapChanged: bool
+    methods: Table[string, seq[PSym]]  ## name -> the methods of the project
+    procValues: seq[PSym]       ## routines of the project taken as a value
 
   Sink = object
     modules: seq[string]
@@ -232,6 +234,10 @@ proc report(c: Ctx; rule: RuleId; info: TLineInfo; msg: string;
 # the routine's summary, and the caller turns it into input when it passes
 # input. The body of a routine declared inside another one (a closure) is part
 # of the outer routine's flow, so a captured variable keeps its labels.
+#
+# A call to a method uses every method of the project with that name and as
+# many parameters; a call through a `proc` value uses every routine of the
+# project that is taken as a value somewhere and has the same parameter types.
 
 const untrusted = 0'u8
 
@@ -265,10 +271,6 @@ proc isSource(n: PNode): bool =
         n[1].sym.name.s in sourceFields[m]
   false
 
-proc summarised(c: Ctx; s: PSym): bool =
-  ## A routine of the project whose body was seen: its summary is used.
-  s != nil and s.key in c.bodyOf
-
 proc isGlobal(s: PSym): bool =
   s != nil and s.kind in {skVar, skLet} and sfGlobal in s.flags
 
@@ -288,6 +290,63 @@ proc nestedBody(c: Ctx; n: PNode): PNode =
     if s.owner != nil and s.owner.kind in routineKinds and s.key in c.bodyOf:
       return c.bodies[c.bodyOf[s.key]][1]
   nil
+
+proc addSink(sm: var Summary; u: SinkUse) =
+  for x in sm.sinks:
+    if x.param == u.param and x.rule == u.rule and x.sink == u.sink: return
+  sm.sinks.add u
+
+proc merge(into: var Summary; t: PSym; sm: Summary) =
+  ## Adds the summary of the callee `t`; a sink's path starts at `t`.
+  into.ret = into.ret + sm.ret
+  for j, ls in sm.varOut: into.varOut[j] = into.varOut.getOrDefault(j) + ls
+  for k, ls in sm.heapOut: into.heapOut[k] = into.heapOut.getOrDefault(k) + ls
+  # a method is named with the type it is for: "draw(Square)"; an anonymous
+  # proc by its line
+  var name = if t.name.s == ":anonymous": "the proc at line " & $t.info.line
+             else: t.name.s
+  if t.kind == skMethod and t.typ != nil and t.typ.n != nil and t.typ.n.len > 1:
+    let pt = t.typ.n[1].typ.skipTypes({tyVar, tyLent, tyAlias, tyGenericInst})
+    name.add "(" & (if pt.sym != nil: pt.sym.name.s else: typeToString(pt)) & ")"
+  for u in sm.sinks:
+    into.addSink SinkUse(param: u.param, rule: u.rule, sink: u.sink,
+                         path: name & " -> " & u.path)
+
+proc paramCount(s: PSym): int =
+  if s.typ != nil and s.typ.n != nil: s.typ.n.len else: 0
+
+proc sameParams(a, b: PType): bool =
+  ## Two proc types with the same parameter types.
+  let a = a.skipTypes(abstractInst + {tyVar, tyLent})
+  let b = b.skipTypes(abstractInst + {tyVar, tyLent})
+  if a.kind != tyProc or b.kind != tyProc or a.n == nil or b.n == nil or
+      a.n.len != b.n.len:
+    return false
+  for i in 1 ..< a.n.len:
+    if not sameType(a.n[i].typ, b.n[i].typ): return false
+  true
+
+proc callSummary(c: Ctx; n: PNode; found: var bool): Summary =
+  ## The summary of what a call runs: a routine of the project, every
+  ## method of the project it may dispatch to, or every routine of the
+  ## project a `proc` value may hold. `found` is false for anything else.
+  found = false
+  if n.kind notin nkCallKinds or n.len == 0: return
+  let s = callee(n)
+  var ts: seq[PSym]
+  if s != nil:
+    if s.kind == skMethod and s.name.s in c.methods:
+      for m in c.methods[s.name.s]:
+        if paramCount(m) == paramCount(s): ts.add m
+    elif s.key in c.bodyOf:
+      ts.add s
+  elif n[0].typ != nil and
+      n[0].typ.skipTypes(abstractInst + {tyVar, tyLent}).kind == tyProc:
+    for t in c.procValues:
+      if sameParams(t.typ, n[0].typ): ts.add t
+  for t in ts:
+    found = true
+    result.merge(t, c.summaries.getOrDefault(t.key))
 
 proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels
 
@@ -315,8 +374,15 @@ proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
   if n.typ != nil and n.kind notin {nkStmtList, nkStmtListExpr} and
       not isStringish(n.typ):
     return {}
-  if c.summarised(s):
-    return c.mapLabels(f, n, c.summaries.getOrDefault(s.key).ret)
+  var found: bool
+  let sm = c.callSummary(n, found)
+  if found:
+    result = c.mapLabels(f, n, sm.ret)
+    if s == nil:
+      # A proc value may also hold a routine outside the project, which is
+      # not looked into: its result holds the input of its arguments.
+      for i in 1 ..< n.len: result = result + c.labelsOf(f, n[i])
+    return
   # A field is a place of its own: what the object around it holds is not
   # what the field holds.
   let fld = fieldOf(n)
@@ -395,8 +461,9 @@ proc propagate(c: Ctx; f: var Flow; n: PNode): bool =
           if x.kind == nkSym and c.addLabels(f, x.sym, ls): result = true
   of nkCallKinds:
     let s = callee(n)
-    if c.summarised(s):
-      let sm = c.summaries.getOrDefault(s.key)
+    var found: bool
+    let sm = c.callSummary(n, found)
+    if found:
       # what the callee writes into its var parameters, globals and fields
       for j, ls in sm.varOut:
         if j < n.len and c.assign(f, n[j], c.mapLabels(f, n, ls)):
@@ -421,11 +488,6 @@ proc computeFlow(c: Ctx; owner: PSym; body: PNode): Flow =
   var rounds = 0
   while c.propagate(result, body) and rounds < 100:
     inc rounds
-
-proc addSink(sm: var Summary; u: SinkUse) =
-  for x in sm.sinks:
-    if x.param == u.param and x.rule == u.rule and x.sink == u.sink: return
-  sm.sinks.add u
 
 proc sameSummary(a, b: Summary): bool =
   if a.ret != b.ret or a.varOut != b.varOut or a.heapOut != b.heapOut or
@@ -513,21 +575,28 @@ proc checkSinks(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
 
 proc checkCall(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
                report: bool) =
-  ## A call to a routine of the project whose parameter reaches a sink.
+  ## A call to a routine of the project (also through a method or a `proc`
+  ## value) whose parameter reaches a sink.
+  var found: bool
+  let callSm = c.callSummary(n, found)
+  if not found: return
   let s = callee(n)
-  if not c.summarised(s): return
-  for u in c.summaries.getOrDefault(s.key).sinks:
+  let name = if s != nil: s.name.s
+             elif operandName(n[0]).len > 0: operandName(n[0])
+             else: "a proc value"
+  for u in callSm.sinks:
     if u.param.int >= n.len: continue
     let ls = c.labelsOf(f, n[u.param.int])
-    let path = s.name.s & " -> " & u.path
     for l in ls:
       if l != untrusted:
-        sm.addSink SinkUse(param: l, rule: u.rule, sink: u.sink, path: path)
+        sm.addSink SinkUse(param: l, rule: u.rule, sink: u.sink, path: u.path)
     if report and untrusted in ls:
       # at the name of the callee, not at the parenthesis of the call
-      let site = if c.inProject(n[0].info): n[0].info else: at
-      c.report(u.rule, site, s.name.s & " passes untrusted input to " & u.sink &
-               " (" & path & ")")
+      var callee = n[0]
+      if callee.kind == nkDotExpr and callee.len > 1: callee = callee[1]
+      let site = if c.inProject(callee.info): callee.info else: at
+      c.report(u.rule, site, name & " passes untrusted input to " & u.sink &
+               " (" & u.path & ")")
 
 proc isSqlQueryType(t: PType): bool =
   if t == nil: return false
@@ -657,9 +726,36 @@ proc analyzeBody*(c: Ctx; owner: PSym; body: PNode) =
     c.bodyOf[owner.key] = c.bodies.len
   c.bodies.add (owner, body)
 
+proc collectValues(c: Ctx; n: PNode; seen: var HashSet[int]) =
+  ## Routines of the project that appear as a value, not as the callee.
+  if n == nil: return
+  case n.kind
+  of nkSym:
+    let s = n.sym
+    if s.kind in routineKinds and s.key in c.bodyOf and not seen.containsOrIncl(s.key):
+      c.procValues.add s
+    return
+  of nkLambda, nkDo:
+    if n.len > namePos: c.collectValues(n[namePos], seen)
+    return
+  of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkConverterDef,
+     nkMacroDef, nkTemplateDef, nkTypeSection, nkPragma:
+    return
+  of nkCallKinds:
+    let first = if callee(n) != nil: 1 else: 0
+    for i in first ..< n.len: c.collectValues(n[i], seen)
+    return
+  else: discard
+  for i in 0 ..< n.safeLen: c.collectValues(n[i], seen)
+
 proc finish*(c: Ctx) =
   ## Computes the summaries of the routines until none changes, then checks
   ## every body once and reports.
+  var seen: HashSet[int]
+  for (owner, body) in c.bodies:
+    if owner.isRoutine and owner.kind == skMethod:
+      c.methods.mgetOrPut(owner.name.s, @[]).add owner
+    c.collectValues(body, seen)
   var rounds = 0
   while rounds < 50:
     inc rounds

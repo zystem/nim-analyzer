@@ -59,8 +59,24 @@ are places shared by the whole project:
   captured variable keeps what it holds there. The finding is reported once,
   inside the outer routine.
 
-**Not followed (0.1.0):** a routine called through a `proc` value or a
-method. Such a flow gives NA002 or NA004 at most, never NA003 or NA005.
+**Methods and `proc` values.** What a call may run is taken broadly, so
+that no routine it may run is left out:
+
+- a call to a `method` uses the summaries of every method of the project
+  with the same name and as many parameters (the overrides, and also methods
+  of the same name for unrelated types). The path names the type each one is
+  for: `draw(Square) -> os.execShellCmd`;
+- a call through a `proc` value (a variable, a field, a parameter, `h(x)` or
+  `job.run(x)`) uses the summaries of every routine of the project that is
+  taken as a value somewhere in the project (assigned, passed, put into an
+  object; an anonymous `proc` too) and has the same parameter types. A
+  routine that is only ever called by its name is not one of them.
+
+**Not followed (0.1.0):** a routine of the project that is called back by a
+routine outside the project (`sequtils.apply(xs, check)`, `algorithm.sort(xs,
+cmp)`): what the outside routine passes to it is not seen. A routine outside
+the project held by a `proc` value is not looked into: the result of a call
+through a value also holds the input of its arguments.
 
 ## NA001 shell-exec
 

@@ -44,6 +44,10 @@ so far.
   nested routines (checked as a part of the outer routine). A routine that
   writes a parameter into a global or a field passes input on when a caller
   passes input.
+- Calls through methods and `proc` values are followed: a method call uses
+  every method of the project with that name and as many parameters; a call
+  through a `proc` value uses every routine of the project taken as a value
+  with the same parameter types.
 
 ### Fixed
 

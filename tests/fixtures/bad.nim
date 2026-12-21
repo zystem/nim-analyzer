@@ -136,10 +136,41 @@ proc globalsFields() =
   let f = proc () = discard execShellCmd("echo " & cmd)  # expect: NA003
   f()
 
+# --- proc values and methods ------------------------------------------------
+
+type
+  Handler = proc (s: string)
+  Job = object
+    run: Handler
+  Shape = ref object of RootObj
+  Square = ref object of Shape
+
+method draw(x: Shape; arg: string) {.base.} = echo arg
+method draw(x: Square; arg: string) =
+  discard execShellCmd(arg)                              # expect: NA002
+
+proc shellOut(s: string) =
+  discard execShellCmd(s)                                # expect: NA002
+
+proc valuesMethods() =
+  let h: Handler = shellOut
+  h(paramStr(1))                                         # expect: NA003
+  let j = Job(run: shellOut)
+  j.run(getEnv("JOB"))                                   # expect: NA003
+  let s: Shape = Square()
+  s.draw(paramStr(2))                                    # expect: NA003
+  let anon = proc (cmd: string; n: int) =
+    discard execShellCmd(cmd)                            # expect: NA002
+  anon(getEnv("ANON"), 1)                                # expect: NA003
+  # a proc value of another type cannot hold shellOut
+  let count: proc (n: int) = proc (n: int) = echo n
+  count(paramStr(3).len)
+
 shell()
 injection()
 paths()
 echo check("a", "b"), verify(@[], @[])
 swallow()
 globalsFields()
+valuesMethods()
 echo weak("x")
