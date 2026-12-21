@@ -159,6 +159,7 @@ proc writeOutput(file, content: string) =
     die "cannot write " & file & ": " & getCurrentExceptionMsg()
 
 proc emit(errs: int) =
+  ctx.finish()  # the rules run over all the bodies seen, also after a stop
   var fs = ctx.findings
   fs.sort()
   case opts.format

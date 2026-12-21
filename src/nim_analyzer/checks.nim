@@ -8,12 +8,31 @@ import compiler/[ast, astalgo, lineinfos, msgs, options]
 import findings
 
 type
+  Labels = set[uint8]
+
+  SinkUse = object
+    param: uint8      ## the parameter that reaches the sink
+    rule: RuleId      ## NA003, NA005 or NA006
+    sink: string      ## "os.execShellCmd"
+    path: string      ## "grepFor -> os.execShellCmd": the routines on the way
+
+  Summary = object
+    ret: Labels                 ## labels that reach the result
+    varOut: Table[int, Labels]  ## var parameter -> labels that reach it
+    sinks: seq[SinkUse]
+
+  Flow = object
+    labels: Table[int, Labels]
+
   Ctx* = ref object
     conf*: ConfigRef
     projectDirs*: seq[string]   ## absolute folders whose files are analysed
     isProject: Table[int32, bool]
     seen: HashSet[string]
     findings*: seq[Finding]
+    bodies: seq[(PSym, PNode)]  ## every body of the project, in the order seen
+    bodyOf: Table[int, int]     ## routine -> its index in `bodies`
+    summaries: Table[int, Summary]
 
   Sink = object
     modules: seq[string]
@@ -193,12 +212,32 @@ proc report(c: Ctx; rule: RuleId; info: TLineInfo; msg: string;
   c.findings.add Finding(rule: rule, level: level, file: f, line: line, col: col,
                          message: msg)
 
-# --- taint (intra-procedural, flow-insensitive) ----------------------------
+# --- data flow (flow-insensitive, across the routines of the project) ------
+#
+# Every value carries a set of labels: 0 means "holds untrusted input", i > 0
+# means "holds what parameter i of this routine held". A routine's summary
+# says which labels reach its result, its `var` parameters and the sinks
+# inside it; a call to a routine of the project uses the summary instead of
+# the body. The summaries are computed again until none changes; then one last
+# pass reports.
 
-type Taint = object
-  syms: HashSet[int]
+const untrusted = 0'u8
 
-proc key(s: PSym): int = cast[int](s)
+proc key(s: PSym): int =
+  ## Unique across modules (an item id is unique within its module only).
+  (s.itemId.module.int shl 32) or s.itemId.item.int
+
+proc isRoutine(s: PSym): bool = s != nil and s.kind in routineKinds
+
+proc paramSym(s: PSym; i: int): PSym =
+  let t = s.typ
+  if t != nil and t.n != nil and i < t.n.len and t.n[i].kind == nkSym: t.n[i].sym
+  else: nil
+
+proc resultSym(s: PSym): PSym =
+  if s.ast != nil and s.ast.len > resultPos and s.ast[resultPos].kind == nkSym:
+    s.ast[resultPos].sym
+  else: nil
 
 proc isSource(n: PNode): bool =
   let s = callee(n)
@@ -214,70 +253,115 @@ proc isSource(n: PNode): bool =
         n[1].sym.name.s in sourceFields[m]
   false
 
-proc tainted(t: Taint; n: PNode): bool =
-  if n == nil: return false
+proc summarised(c: Ctx; s: PSym): bool =
+  ## A routine of the project whose body was seen: its summary is used.
+  s != nil and s.key in c.bodyOf
+
+proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels
+
+proc mapLabels(c: Ctx; f: Flow; call: PNode; ls: Labels): Labels =
+  ## Labels of a callee's summary, in the caller's terms.
+  for l in ls:
+    if l == untrusted: result.incl untrusted
+    elif l.int < call.len: result = result + c.labelsOf(f, call[l.int])
+
+proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
+  if n == nil: return {}
   case n.kind
   of nkSym:
-    return n.sym.key in t.syms
+    return f.labels.getOrDefault(n.sym.key)
   of nkEmpty, nkNone, nkLiterals, nkNilLit, nkType, nkProcDef, nkFuncDef,
      nkMethodDef, nkIteratorDef, nkLambda, nkDo:
-    return false
+    return {}
   else: discard
-  if isSource(n): return true
+  if isSource(n): return {untrusted}
   let s = callee(n)
-  if s != nil and s.name.s in sanitizers: return false
+  if s != nil and s.name.s in sanitizers: return {}
   # A number, a bool or an object made from input is not followed further.
   if n.typ != nil and n.kind notin {nkStmtList, nkStmtListExpr} and
       not isStringish(n.typ):
-    return false
+    return {}
+  if c.summarised(s):
+    return c.mapLabels(f, n, c.summaries.getOrDefault(s.key).ret)
   let first = if s != nil: 1 else: 0
   for i in first ..< n.safeLen:
-    if tainted(t, n[i]): return true
-  false
+    result = result + c.labelsOf(f, n[i])
 
-proc mark(t: var Taint; s: PSym): bool =
-  if s == nil or s.kind notin {skVar, skLet, skResult, skForVar, skParam, skTemp}:
+proc tainted(c: Ctx; f: Flow; n: PNode): bool = untrusted in c.labelsOf(f, n)
+
+proc addLabels(f: var Flow; s: PSym; ls: Labels): bool =
+  if s == nil or ls == {} or
+      s.kind notin {skVar, skLet, skResult, skForVar, skParam, skTemp}:
     return false
-  not t.syms.containsOrIncl(s.key)
+  let old = f.labels.getOrDefault(s.key)
+  if ls <= old: return false
+  f.labels[s.key] = old + ls
+  true
 
-proc propagate(t: var Taint; n: PNode): bool =
-  ## One pass over `n`; true when a new symbol became tainted.
+proc propagate(c: Ctx; f: var Flow; n: PNode): bool =
+  ## One pass over `n`; true when a symbol got a new label.
   if n == nil: return false
   case n.kind
   of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkMacroDef, nkTemplateDef,
      nkConverterDef, nkTypeSection:
     return false
   of nkIdentDefs, nkVarTuple:
-    if n.len >= 2 and tainted(t, n[^1]):
+    if n.len >= 2:
+      let ls = c.labelsOf(f, n[^1])
       for i in 0 ..< n.len - 2:
-        if n[i].kind == nkSym and t.mark(n[i].sym): result = true
+        if n[i].kind == nkSym and f.addLabels(n[i].sym, ls): result = true
   of nkAsgn, nkFastAsgn, nkSinkAsgn:
-    if tainted(t, n[1]) and t.mark(rootSym(n[0])): result = true
+    if f.addLabels(rootSym(n[0]), c.labelsOf(f, n[1])): result = true
   of nkForStmt:
-    if tainted(t, n[^2]):
-      for i in 0 ..< n.len - 2:
-        let v = n[i]
-        if v.kind == nkSym and t.mark(v.sym): result = true
-        elif v.kind == nkVarTuple:
-          for x in v:
-            if x.kind == nkSym and t.mark(x.sym): result = true
+    let ls = c.labelsOf(f, n[^2])
+    for i in 0 ..< n.len - 2:
+      let v = n[i]
+      if v.kind == nkSym and f.addLabels(v.sym, ls): result = true
+      elif v.kind == nkVarTuple:
+        for x in v:
+          if x.kind == nkSym and f.addLabels(x.sym, ls): result = true
   of nkCallKinds:
-    # add(s, x), s &= x, insert(s, x): the first argument is a `var` string.
     let s = callee(n)
-    if s != nil and n.len > 2 and firstParamIsVar(s) and isStringish(n[1].typ):
-      for i in 2 ..< n.len:
-        if tainted(t, n[i]):
-          if t.mark(rootSym(n[1])): result = true
-          break
+    if c.summarised(s):
+      # what the callee writes into its var parameters
+      for j, ls in c.summaries.getOrDefault(s.key).varOut:
+        if j < n.len and f.addLabels(rootSym(n[j]), c.mapLabels(f, n, ls)):
+          result = true
+    elif s != nil and n.len > 2 and firstParamIsVar(s) and isStringish(n[1].typ):
+      # add(s, x), s &= x, insert(s, x): the first argument is a `var` string.
+      var ls: Labels
+      for i in 2 ..< n.len: ls = ls + c.labelsOf(f, n[i])
+      if f.addLabels(rootSym(n[1]), ls): result = true
   else: discard
   for i in 0 ..< n.safeLen:
-    if propagate(t, n[i]): result = true
+    if c.propagate(f, n[i]): result = true
 
-proc computeTaint(body: PNode): Taint =
-  result = Taint(syms: initHashSet[int]())
+proc computeFlow(c: Ctx; owner: PSym; body: PNode): Flow =
+  if owner.isRoutine:
+    for i in 1 .. 255:
+      let p = paramSym(owner, i)
+      if p == nil: break
+      result.labels[p.key] = {i.uint8}
   var rounds = 0
-  while propagate(result, body) and rounds < 50:
+  while c.propagate(result, body) and rounds < 100:
     inc rounds
+
+proc addSink(sm: var Summary; u: SinkUse) =
+  for x in sm.sinks:
+    if x.param == u.param and x.rule == u.rule and x.sink == u.sink: return
+  sm.sinks.add u
+
+proc sameSummary(a, b: Summary): bool =
+  if a.ret != b.ret or a.varOut != b.varOut or a.sinks.len != b.sinks.len:
+    return false
+  for u in a.sinks:
+    var found = false
+    for v in b.sinks:
+      if u.param == v.param and u.rule == v.rule and u.sink == v.sink:
+        found = true
+        break
+    if not found: return false
+  true
 
 # --- the rules -------------------------------------------------------------
 
@@ -307,7 +391,14 @@ proc argFor(n: PNode; s: PSym; names: openArray[string]): seq[PNode] =
   for i in 1 ..< n.len:
     if paramName(s, i) in names: result.add n[i]
 
-proc checkShell(c: Ctx; n: PNode; t: Taint; at: TLineInfo) =
+proc sinkHit(c: Ctx; sm: var Summary; ls: Labels; rule: RuleId; sink: string) =
+  ## A sink argument that holds a parameter goes into the routine's summary.
+  for l in ls:
+    if l != untrusted:
+      sm.addSink SinkUse(param: l, rule: rule, sink: sink, path: sink)
+
+proc checkShell(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
+                report: bool) =
   let s = callee(n)
   if s == nil or n.len < 2: return
   let m = moduleOf(s)
@@ -321,22 +412,45 @@ proc checkShell(c: Ctx; n: PNode; t: Taint; at: TLineInfo) =
   if not shell: return
   let cmd = n[1]
   let what = m & "." & s.name.s
-  if tainted(t, cmd):
+  let ls = c.labelsOf(f, cmd)
+  c.sinkHit(sm, ls, NA003, what)
+  if not report: return
+  if untrusted in ls:
     c.report(NA003, at, what & " runs a shell command that holds untrusted input")
   elif not isConstString(cmd):
     c.report(NA002, at, what & " runs a shell command built at run time")
   else:
     c.report(NA001, at, what & " runs the command through /bin/sh")
 
-proc checkSinks(c: Ctx; n: PNode; t: Taint; at: TLineInfo) =
+proc checkSinks(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
+                report: bool) =
   let s = callee(n)
   if s == nil: return
   let m = moduleOf(s)
   if m in pathSink.modules and s.name.s in pathSink.names:
-    for a in argFor(n, s, pathSink.params):
-      if tainted(t, a):
-        c.report(NA006, at, m & "." & s.name.s & " uses untrusted input as a path")
-        break
+    var ls: Labels
+    for a in argFor(n, s, pathSink.params): ls = ls + c.labelsOf(f, a)
+    c.sinkHit(sm, ls, NA006, m & "." & s.name.s)
+    if report and untrusted in ls:
+      c.report(NA006, at, m & "." & s.name.s & " uses untrusted input as a path")
+
+proc checkCall(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
+               report: bool) =
+  ## A call to a routine of the project whose parameter reaches a sink.
+  let s = callee(n)
+  if not c.summarised(s): return
+  for u in c.summaries.getOrDefault(s.key).sinks:
+    if u.param.int >= n.len: continue
+    let ls = c.labelsOf(f, n[u.param.int])
+    let path = s.name.s & " -> " & u.path
+    for l in ls:
+      if l != untrusted:
+        sm.addSink SinkUse(param: l, rule: u.rule, sink: u.sink, path: path)
+    if report and untrusted in ls:
+      # at the name of the callee, not at the parenthesis of the call
+      let site = if c.inProject(n[0].info): n[0].info else: at
+      c.report(u.rule, site, s.name.s & " passes untrusted input to " & u.sink &
+               " (" & path & ")")
 
 proc isSqlQueryType(t: PType): bool =
   if t == nil: return false
@@ -344,13 +458,17 @@ proc isSqlQueryType(t: PType): bool =
   t.kind == tyDistinct and t.sym != nil and t.sym.name.s == "SqlQuery" and
     moduleOf(t.sym) in sqlSink.modules
 
-proc checkSql(c: Ctx; n: PNode; t: Taint; at: TLineInfo) =
+proc checkSql(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
+              report: bool) =
   ## db_connector's `sql` is a template: `sql(q)` becomes `SqlQuery(q)`.
   if n.kind notin {nkConv, nkHiddenStdConv, nkHiddenSubConv} or n.len < 2 or
       not isSqlQueryType(n.typ) or not isStringish(n[1].typ):
     return
   let q = n[1]
-  if tainted(t, q):
+  let ls = c.labelsOf(f, q)
+  c.sinkHit(sm, ls, NA005, "an SQL query")
+  if not report: return
+  if untrusted in ls:
     c.report(NA005, at, "an SQL query holds untrusted input")
   elif not isConstString(q):
     c.report(NA004, at, "an SQL query is built at run time")
@@ -403,7 +521,8 @@ proc checkExcept(c: Ctx; n: PNode; at: TLineInfo) =
     let what = if n.len == 1: "every exception" else: "the exception"
     c.report(NA008, at, "except catches " & what & " and does nothing")
 
-proc visit(c: Ctx; n: PNode; t: Taint; anchor: TLineInfo) =
+proc visit(c: Ctx; f: Flow; n: PNode; anchor: TLineInfo; sm: var Summary;
+           report: bool) =
   if n == nil: return
   case n.kind
   of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkMacroDef, nkTemplateDef,
@@ -414,21 +533,62 @@ proc visit(c: Ctx; n: PNode; t: Taint; anchor: TLineInfo) =
   # nearest enclosing node that is in the project.
   let at = if n.info.fileIndex.int32 >= 0 and c.inProject(n.info): n.info else: anchor
   if n.kind in nkCallKinds:
-    c.checkShell(n, t, at)
-    c.checkSinks(n, t, at)
-    c.checkSecretCompare(n, at)
-    c.checkWeak(n, at)
+    c.checkShell(f, n, at, sm, report)
+    c.checkSinks(f, n, at, sm, report)
+    c.checkCall(f, n, at, sm, report)
+    if report:
+      c.checkSecretCompare(n, at)
+      c.checkWeak(n, at)
   elif n.kind == nkExceptBranch:
-    c.checkExcept(n, at)
+    if report: c.checkExcept(n, at)
   elif n.kind in {nkConv, nkHiddenStdConv, nkHiddenSubConv}:
-    c.checkSql(n, t, at)
+    c.checkSql(f, n, at, sm, report)
   for i in 0 ..< n.safeLen:
-    c.visit(n[i], t, at)
+    c.visit(f, n[i], at, sm, report)
+
+proc anchorOf(owner: PSym; body: PNode): TLineInfo =
+  if owner != nil and owner.kind != skModule: owner.info else: body.info
+
+proc summarise(c: Ctx; owner: PSym; body: PNode): Summary =
+  let f = c.computeFlow(owner, body)
+  c.visit(f, body, anchorOf(owner, body), result, report = false)
+  let r = resultSym(owner)
+  if r != nil: result.ret = f.labels.getOrDefault(r.key)
+  for i in 1 .. 255:
+    let p = paramSym(owner, i)
+    if p == nil: break
+    if p.typ != nil and p.typ.kind == tyVar and isStringish(p.typ):
+      let ls = f.labels.getOrDefault(p.key) - {i.uint8}
+      if ls != {}: result.varOut[i] = ls
 
 proc analyzeBody*(c: Ctx; owner: PSym; body: PNode) =
-  ## Called for every routine body and every module's top-level statements.
+  ## Called for every routine body and every module's top-level statements;
+  ## the bodies of the project are kept for `finish`.
   if body == nil: return
-  let info = if owner != nil and owner.kind != skModule: owner.info else: body.info
+  let info = anchorOf(owner, body)
   if not c.inProject(info) and not c.inProject(body.info): return
-  let t = computeTaint(body)
-  c.visit(body, t, info)
+  if owner.isRoutine:
+    if owner.key in c.bodyOf:
+      c.bodies[c.bodyOf[owner.key]] = (owner, body)
+      return
+    c.bodyOf[owner.key] = c.bodies.len
+  c.bodies.add (owner, body)
+
+proc finish*(c: Ctx) =
+  ## Computes the summaries of the routines until none changes, then checks
+  ## every body once and reports.
+  var rounds = 0
+  while rounds < 50:
+    inc rounds
+    var changed = false
+    for (owner, body) in c.bodies:
+      if not owner.isRoutine: continue
+      let sm = c.summarise(owner, body)
+      if not sameSummary(sm, c.summaries.getOrDefault(owner.key)):
+        c.summaries[owner.key] = sm
+        changed = true
+    if not changed: break
+  for (owner, body) in c.bodies:
+    let f = c.computeFlow(owner, body)
+    var sm: Summary
+    c.visit(f, body, anchorOf(owner, body), sm, report = true)

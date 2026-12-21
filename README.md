@@ -9,7 +9,8 @@ weak hashes) in the code as the compiler sees it after the semantic check.
 
 **Use it** to check your Nim code in CI and get SARIF for GitHub code scanning
 and JUnit XML for a pipeline. **Do not use it** as proof that code is safe: it
-follows untrusted input only inside one routine (see
+follows untrusted input through local variables and across the calls of the
+project's own routines, but not through globals, fields or closures (see
 [docs/rules.md](docs/rules.md)), it is version 0.1.0, and it has no
 path-sensitive engine yet. It is not a style linter.
 
@@ -53,12 +54,14 @@ build/nim-analyzer examples/demo.nim
 ```
 examples/demo.nim:4:23: warning: [NA002 shell-exec-dynamic] os.execShellCmd runs a shell command built at run time
 examples/demo.nim:7:9: warning: [NA007 secret-compare] 'token' looks like a secret and is compared with ==
+examples/demo.nim:9:1: error: [NA003 command-injection] grepFor passes untrusted input to os.execShellCmd (grepFor -> os.execShellCmd)
 examples/demo.nim:11:16: error: [NA003 command-injection] osproc.execCmd runs a shell command that holds untrusted input
 ```
 
-The exit code is 1 (findings at or above `warning`). Line 4 is NA002 and not
-NA003: the input comes from `paramStr` through a parameter of `grepFor`, and
-0.1.0 does not follow input across calls.
+The exit code is 1 (findings at or above `warning`). Line 4 is NA002: inside
+`grepFor` the command is built from a parameter, not from untrusted input.
+Line 9 is NA003: the call passes `paramStr(1)` to that parameter, and the
+summary of `grepFor` says the parameter reaches `execShellCmd`.
 
 For CI, write SARIF and JUnit as well:
 
@@ -142,7 +145,8 @@ on itself (no finding), on nim-globmatch (none), nim-promlite and nim-kubeclient
 any Nim other than 2.4.0 and 2.4.2.
 
 Plan, roughly in order:
-1. Input followed across calls (summaries of routines), into globals and fields.
+1. Input followed into globals and fields of objects, and through closures
+   (across the calls of the project's routines: done, see docs/rules.md).
 2. A path-sensitive engine in the manner of the clang static analyzer:
    nil dereference, use after `=destroy`/`close`, unchecked results of C calls,
    index out of range, resource leaks (files, sockets, processes).

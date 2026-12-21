@@ -14,17 +14,36 @@ yet, and there is no way to switch a rule off.
 `readAll`, `readLines` of `syncio`; `recv`, `recvLine`, `recvFrom` of `net`
 and `asyncnet`; `getContent`, `postContent`, `body` of `httpclient`; the
 fields `body`, `url`, `headers`, `hostname` of an `asynchttpserver.Request`.
-It is followed inside one routine (or one module's top-level code) through
-`let`/`var`, assignment, `add`/`&=` and other calls with a `var` string as
+It is followed through `let`/`var`, assignment, `add`/`&=` and other calls with a `var` string as
 the first argument, `for` loops, and any expression whose type is a string,
 a `cstring`, a `char` or a sequence or array of them. A number, a `bool` or
 an object made from input is not followed. A value passed through
 `quoteShell`, `quoteShellPosix`, `quoteShellWindows`, `quoteShellCommand` or
 `dbQuote` counts as cleaned (for every rule).
 
-**Not followed (0.1.0):** input that crosses a call into another routine
-(a parameter is not untrusted input), a global variable, a field of an object,
-a closure. Such a flow gives NA002 or NA004 at most, never NA003 or NA005.
+**Across routines.** For every routine of the project (the files that are
+analysed) the analyser computes a summary: which parameters reach its result,
+which reach its `var` parameters, and which reach a sink of NA003, NA005 or
+NA006 inside it, also through the routines it calls. A call then uses the
+summary, so:
+
+- `runIt(paramStr(1))`, where `runIt(cmd)` runs `execShellCmd(cmd)`, gives
+  NA003 at the call, with the routines on the way in the message
+  (`runIt -> os.execShellCmd`); inside `runIt` the same line is NA002, since
+  the command is built from a parameter there;
+- a routine that returns untrusted input (`proc arg(): string = paramStr(1)`)
+  and one that writes it into a `var` parameter are sources to their callers;
+- the summary is exact: a routine whose result does not depend on its
+  parameter, or that cleans it with `quoteShell`, passes no input on.
+
+The summaries are computed again until none changes (recursion included). A
+routine outside the project (the standard library, a package) has no summary:
+its result counts as holding the input of any of its arguments that are
+strings, and its body is not looked into.
+
+**Not followed (0.1.0):** a global variable, a field of an object, a closure
+or a routine called through a `proc` value or a method. Such a flow gives
+NA002 or NA004 at most, never NA003 or NA005.
 
 ## NA001 shell-exec
 
