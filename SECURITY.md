@@ -72,12 +72,13 @@ secret scanning and push protection are on.
 
 The analyser depends only on the Nim compiler and its standard library; the
 tests also use `db_connector` and `checksums`. The CI runs in an image pinned
-by digest and uses GitHub Actions pinned by commit hash; Dependabot proposes
-new versions of the Actions every week.
+by digest and uses GitHub Actions pinned by commit hash; Renovate proposes
+new versions of the Actions, the CI image and the tagged test dependency
+every week (`renovate.json`).
 
 - **A known vulnerability in a dependency** (the Nim toolchain, a test
-  dependency, an Action, the CI image), found by a report, Dependabot or
-  Scorecard: critical or high severity is fixed within 14 days (an update, or
+  dependency, an Action, the CI image), found by a report, Renovate, the
+  dependency review or Scorecard: critical or high severity is fixed within 14 days (an update, or
   a change that no longer uses the faulty part); medium within 60 days; low
   before the next release. A release is not made while a finding of any
   severity is open. A licence that is not OSI-approved is not accepted.

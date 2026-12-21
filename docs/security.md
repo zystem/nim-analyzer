@@ -32,8 +32,9 @@ standard output, a SARIF file, a JUnit XML file and the exit code.
 | A file name with control characters changes a terminal (text output) | **Not handled yet**: the text output prints paths as they are. Use SARIF or JUnit for untrusted trees | known limit, 2026-12-20 |
 | A crash or hang on code that `nim check` accepts | The analyser runs the same compiler front end; a quit inside the compiler is exit 2, an internal error is exit 3, never a pass | the "broken" test; exit codes in the README |
 | A wrong verdict (a finding missed or invented) | Each rule has fixtures where every expected finding is marked (`# expect:`) and a clean fixture | `tests/fixtures/`, `tests/tanalyzer.nim` |
-| A weakness in a dependency | Only the Nim toolchain at run time; CI uses an image pinned by digest and Actions pinned by commit hash, updated by Dependabot | `.github/workflows/`, `.github/dependabot.yml` |
-| A compromised build | The jobs have the least permissions; no secret in CI (0 Actions secrets) | `.github/workflows/`, [SECURITY.md](../SECURITY.md) |
+| A weakness in a dependency | Only the Nim toolchain at run time; CI uses an image pinned by digest and Actions pinned by commit hash, updated by Renovate | `.github/workflows/`, `renovate.json` |
+| A compromised build | The jobs have the least permissions; no secret in CI (0 Actions secrets); two builds from the same tree must give the same SHA-256; a new dependency with a known vulnerability fails the dependency review | `.github/workflows/`, `tools/check_repeatable.py`, [SECURITY.md](../SECURITY.md) |
+| A memory fault becomes exploitable | The release binary is built with a stack protector, `_FORTIFY_SOURCE=2`, as PIE, with full RELRO and a non-executable stack; CI checks the ELF file | `src/config.nims`, `tools/check_hardening.py` |
 
 ## Secure design principles
 
@@ -64,6 +65,8 @@ standard output, a SARIF file, a JUnit XML file and the exit code.
 
 Run on 2026-12-21: the tests (10 cases), the analyser on its own code (no
 finding), a build with the style check and the warnings of
-[CONTRIBUTING.md](../CONTRIBUTING.md) as errors (no warning). Not run: fuzzing,
+[CONTRIBUTING.md](../CONTRIBUTING.md) as errors (no warning), the hardening
+check (5 of 5; an unhardened test binary fails all 5), two builds with one
+SHA-256, line coverage of `src/` 91.0 % (gcov, Nim 2.4.2). Not run: fuzzing,
 AddressSanitizer, a review by a person other than the author, a third-party
 audit.

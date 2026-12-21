@@ -40,6 +40,19 @@ The verdict is the exit code (0) and the JUnit report
 
    It must print nothing and exit 0.
 
+5. CI also runs three checks; run them when you change the build:
+
+   ```sh
+   python3 -I tools/check_hardening.py build/nim-analyzer build/checks/hardening.xml
+   python3 -I tools/check_repeatable.py build/checks/repeatable.xml
+   python3 -I tools/coverage.py 80 build/checks/coverage.xml
+   ```
+
+   The first checks the release binary (PIE, full RELRO, no executable
+   stack, stack protector); the second builds twice and compares SHA-256;
+   the third measures the line coverage of `src/` by the tests (gcov; 91.0 %
+   on 2026-12-21) and fails below 80 %. Each writes JUnit XML.
+
 CI runs the same in the image `ghcr.io/zystem/nim:2.4.2-alpine`. All required
 checks must pass; none is switched off, loosened or skipped to get a pass.
 
@@ -85,7 +98,10 @@ The analyser depends only on the Nim compiler and its standard library; the
 tests also use `db_connector` and `checksums`. A new dependency needs a reason
 in the pull request: what it does that the standard library does not, its
 licence, who maintains it. The GitHub Actions are pinned by commit hash and
-updated by Dependabot; the CI image is pinned by digest.
+updated by Renovate (`renovate.json`; Dependabot does not read nimble); the
+CI image is pinned by digest and Renovate proposes its patch versions.
+`db_connector` has no tags upstream, so no tool can watch it: check it by
+hand when you change the tests.
 
 ## Licence
 

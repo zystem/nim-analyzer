@@ -64,7 +64,7 @@ version within a week of the loss of either maintainer.
 | create and close issues, label and answer | write access | either |
 | review and merge a pull request | write access; the required checks pass (the ruleset `main`) | either |
 | make a release | write access to push a tag (there is no release yet; the release workflow will sign the files with its own identity, no person holds a project key) | either |
-| update the dependencies | Dependabot opens the pull requests; merge them; the CI image digest is updated by hand in a pull request | either |
+| update the dependencies | Renovate opens the pull requests (Actions, the CI image, `checksums`); merge them when CI passes | either |
 | change the settings, the ruleset, the security settings, give or take access, the badge entry | admin | the owner only (a personal repository has no role between write and owner) |
 | read private vulnerability reports | admin or security manager | the owner only; see [SECURITY.md](SECURITY.md) |
 

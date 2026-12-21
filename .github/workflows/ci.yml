@@ -22,11 +22,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # tools/junit_check.py of zystem/ci, at the commit of its v0.1.0
+      # tools/junit_check.py of zystem/ci, at the commit of its v0.1.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: zystem/ci
-          ref: 767c83721ab8e03fbd7f039a14110a2822a662c7 # v0.1.0
+          ref: cb5dca8982178801a4f1a679f706a5150badbf60 # v0.1.1
           path: .ci
           persist-credentials: false
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -38,6 +38,13 @@ jobs:
       # the analyser on its own code: no finding at or above warning
       - run: build/nim-analyzer --junit:build/self/self.xml --sarif:build/self/self.sarif src/nim_analyzer.nim
       - run: python3 -I .ci/tools/junit_check.py build/self self
+      # PIE, full RELRO, no executable stack, stack protector (docs/security.md)
+      - run: python3 -I tools/check_hardening.py build/nim-analyzer build/checks/hardening.xml
+      # two builds from the same tree give the same SHA-256
+      - run: python3 -I tools/check_repeatable.py build/checks/repeatable.xml
+      # line coverage of src/ by the tests, at least 80 %
+      - run: python3 -I tools/coverage.py 80 build/checks/coverage.xml
+      - run: python3 -I .ci/tools/junit_check.py build/checks hardening repeatable coverage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -45,9 +52,11 @@ jobs:
           path: |
             build/test-results
             build/self
+            build/checks
+            build/coverage.json
           retention-days: 14
 
   dco:
     permissions:
       contents: read
-    uses: zystem/ci/.github/workflows/dco.yml@767c83721ab8e03fbd7f039a14110a2822a662c7 # v0.1.0
+    uses: zystem/ci/.github/workflows/dco.yml@cb5dca8982178801a4f1a679f706a5150badbf60 # v0.1.1

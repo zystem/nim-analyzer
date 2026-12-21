@@ -15,6 +15,13 @@ switch("define", "nimPreviewCStringComparisons")
 switch("threads", "on")
 switch("hint", "XDeclaredButNotUsed:off")
 
+# Hardening of the release binary (docs/security.md). _FORTIFY_SOURCE needs
+# optimisation, so only with -d:release. tools/check_hardening.py checks the
+# result: PIE, full RELRO, bind now, no executable stack, stack protector.
+when defined(release):
+  switch("passC", "-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE")
+  switch("passL", "-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack")
+
 # Coding standard (CONTRIBUTING.md): the style check and these warnings are
 # errors. Nim reports them for the modules of this package only, not for the
 # compiler sources it links. The same list is in nim_analyzer.nimble for the
