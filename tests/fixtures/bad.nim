@@ -1,5 +1,5 @@
 # A line with an expect comment must give exactly the rules it names.
-import std/[os, osproc, random, strutils]
+import std/[os, osproc, random, sequtils, strutils]
 import checksums/md5
 import db_connector/db_sqlite
 
@@ -166,6 +166,31 @@ proc valuesMethods() =
   let count: proc (n: int) = proc (n: int) = echo n
   count(paramStr(3).len)
 
+# --- callbacks from routines outside the project ----------------------------
+
+var cbSeen: string
+
+proc runEach(cmd: string) =
+  discard execShellCmd(cmd)                              # expect: NA002
+
+proc fromEnv(name: string): string = getEnv(name)
+proc keep(s: string) = cbSeen = s
+
+proc callbacksOutside() =
+  let words = getEnv("WORDS").split(',')
+  apply(words, runEach)                                  # expect: NA003
+  # the same callback with constant input
+  apply(@["date"], runEach)
+  words.apply(
+    proc (w: string) =                                   # expect: NA003
+      discard execShellCmd("echo " & w))                 # expect: NA002
+  # what a callback returns comes back through map
+  let vals = @["HOME"].map(fromEnv)
+  discard execShellCmd(vals[0])                          # expect: NA003
+  # what a callback writes into a global
+  apply(words, keep)
+  discard execShellCmd(cbSeen)                           # expect: NA003
+
 shell()
 injection()
 paths()
@@ -173,4 +198,5 @@ echo check("a", "b"), verify(@[], @[])
 swallow()
 globalsFields()
 valuesMethods()
+callbacksOutside()
 echo weak("x")

@@ -72,11 +72,28 @@ that no routine it may run is left out:
   object; an anonymous `proc` too) and has the same parameter types. A
   routine that is only ever called by its name is not one of them.
 
-**Not followed (0.1.0):** a routine of the project that is called back by a
-routine outside the project (`sequtils.apply(xs, check)`, `algorithm.sort(xs,
-cmp)`): what the outside routine passes to it is not seen. A routine outside
-the project held by a `proc` value is not looked into: the result of a call
-through a value also holds the input of its arguments.
+**Callbacks.** A routine of the project passed to a routine outside the
+project (`sequtils.apply(words, runEach)`, `xs.map(fromEnv)`,
+`algorithm.sort(xs, cmp)`, an anonymous `proc` given in place) may be called
+there. The outside routine's body is not looked into, so it is taken that it
+calls the routine, with any of its other arguments for every parameter:
+
+- a parameter of the callback that reaches a sink is a finding at the
+  callback's argument when another argument of the call holds input:
+  `apply may call runEach with untrusted input, which reaches
+  os.execShellCmd (apply -> runEach -> os.execShellCmd)`;
+- what the callback returns is a part of the call's result (input read
+  inside `fromEnv` comes back through `map`);
+- what the callback writes into a global or a field is written there.
+
+This finds a flow the outside routine may not make (`sort` passes elements,
+not the comparator's other arguments) and misses what the outside routine
+passes from its own state or from a later call (a handler stored by one call
+and run by another): only the arguments of the same call are counted.
+
+**Not followed:** a routine outside the project held by a `proc` value is not
+looked into: the result of a call through a value also holds the input of
+its arguments.
 
 ## NA001 shell-exec
 

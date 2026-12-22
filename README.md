@@ -10,10 +10,10 @@ weak hashes) in the code as the compiler sees it after the semantic check.
 **Use it** to check your Nim code in CI and get SARIF for GitHub code scanning
 and JUnit XML for a pipeline. **Do not use it** as proof that code is safe: it
 follows untrusted input through local variables, globals, fields of objects,
-closures, `proc` values, methods and across the calls of the project's own
-routines, but not into a routine of the project that a routine outside it
-calls back (see [docs/rules.md](docs/rules.md)), it is version 0.1.0, and it
-has no path-sensitive engine yet. It is not a style linter.
+closures, `proc` values, methods, callbacks given to the standard library and
+across the calls of the project's own routines, but it does not look into the
+body of a routine outside the project (see [docs/rules.md](docs/rules.md)), it
+is version 0.1.0, and it has no path-sensitive engine yet. It is not a style linter.
 
 ## How it works
 
@@ -224,11 +224,16 @@ on itself (no finding), on nim-globmatch (none), nim-promlite and nim-kubeclient
 `nim check` too, so the result there is incomplete). Not run: macOS, Windows,
 any Nim other than 2.4.0 and 2.4.2.
 
+What was run (2026-12-23, the callbacks): `nimble test` (12 cases pass) on
+Nim 2.4.0, the analyser on itself (no finding), and on ten of the author's
+projects (nim-globmatch, nim-promlite, nim-kubeclient, imagepin, nimgrpc and
+its protoc plugin, two exporters, ringstore, kubik): the same findings as
+0.1.0, none added or lost.
+
 Plan, roughly in order:
-1. Input followed into a routine of the project that a routine outside the
-   project calls back (`sequtils.apply(xs, check)`); across the project's
-   routines, globals, fields, closures, `proc` values and methods: done, see
-   docs/rules.md.
+1. Input followed across the project's routines, globals, fields, closures,
+   `proc` values, methods and callbacks given to routines outside the project
+   (`sequtils.apply(xs, check)`): done, see docs/rules.md.
 2. A path-sensitive engine in the manner of the clang static analyzer:
    nil dereference, use after `=destroy`/`close`, unchecked results of C calls,
    index out of range, resource leaks (files, sockets, processes).

@@ -9,6 +9,14 @@ so far.
 
 ## [Unreleased]
 
+### Added
+
+- Callbacks: a routine of the project passed to a routine outside the project
+  (`apply(words, runEach)`, `xs.map(fromEnv)`, an anonymous `proc`) is taken
+  to be called with the other arguments of that call. A parameter that reaches
+  a sink gives a finding at the callback when another argument holds input;
+  what the callback returns or writes into a global or a field is followed.
+
 ## [0.1.0] - 2026-12-22
 
 The first release.
