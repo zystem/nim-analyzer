@@ -54,8 +54,8 @@ demo.nim:9:1: error: [NA003 command-injection] grepFor passes untrusted input to
 demo.nim:11:16: error: [NA003 command-injection] osproc.execCmd runs a shell command that holds untrusted input
 ```
 
-(Run on 2026-12-22 with an image built from this repository's `Dockerfile`,
-before 0.1.0 was published; the published image is built by the same file.)
+(Run on 2026-12-22 with the published image, digest
+`sha256:bfff87efc53d5856b9b1ddf2bcba9874442fbd55bfc18efc16fa96dce63ecb1f`.)
 
 The exit code is 1 (findings at or above `warning`). Line 4 is NA002: inside
 `grepFor` the command is built from a parameter, not from untrusted input.
@@ -139,12 +139,54 @@ Verify before use:
 gh attestation verify nim-analyzer-0.1.0-linux-amd64-musl.tar.gz --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
 ```
 
+```
+Loaded digest sha256:a1b44bb64bd7b6b2accc409b5ab7668302b8d89e5ae7b8a15858a85e6968bb54 for file://nim-analyzer-0.1.0-linux-amd64-musl.tar.gz
+Loaded 1 attestation from GitHub API
+...
+✓ Verification succeeded!
+
+The following 1 attestation matched the policy criteria
+
+- Attestation #1
+  - Build repo:..... zystem/nim-analyzer
+  - Build workflow:. .github/workflows/release.yml@refs/tags/v0.1.0
+  - Signer repo:.... zystem/ci
+  - Signer workflow: .github/workflows/release-program.yml@cb5dca8982178801a4f1a679f706a5150badbf60
+```
+
+The image is checked the same way, and prints the same lines for its digest:
+
 ```bash
 gh attestation verify oci://ghcr.io/zystem/nim-analyzer:0.1.0 --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
 ```
 
-Not run yet: these commands and their output are added here after the first
-release.
+```
+Loaded digest sha256:bfff87efc53d5856b9b1ddf2bcba9874442fbd55bfc18efc16fa96dce63ecb1f for oci://ghcr.io/zystem/nim-analyzer:0.1.0
+...
+✓ Verification succeeded!
+```
+
+(`...` cuts the list of policy criteria. `gh` prints these lines only on a
+terminal; elsewhere it prints nothing and the exit code, 0, is the answer.)
+With cosign instead of `gh`, the signed `SHA256SUMS` and the image:
+
+```bash
+cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+```
+
+```
+Verified OK
+```
+
+```bash
+cosign verify --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/zystem/nim-analyzer:0.1.0
+```
+
+It ends with "The code-signing certificate was verified using trusted
+certificate authority certificates" and prints the signatures as JSON (cut
+here). All four were run on 2026-12-22, on the published 0.1.0; the binary
+in the archive and the one in the image had the same SHA-256
+(`1fab6064c8338338525f0051bc8514f67e42babc72f8fff9106ed2e2ba7f0654`).
 
 ## Glossary
 
