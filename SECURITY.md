@@ -50,9 +50,10 @@ finding of a rule (the limits of each rule are in
 
 ## Supported versions
 
-Only the latest release gets fixes, including security fixes; there is no
-release yet (version 0.1.0 is built from source, see the README). When a new
-release is made, the one before it gets no security updates any more.
+Only the latest release gets fixes, including security fixes; 0.1.0 is the
+first release. When a new release is made, the one before it gets no
+security updates any more. How to verify a release: the README, "Ways to
+install".
 
 ## Published data on vulnerabilities
 

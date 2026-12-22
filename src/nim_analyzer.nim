@@ -203,7 +203,11 @@ proc main() =
   prog.processCmdLineAndProjectPath(conf)
   if opts.project.len == 0: die "no project file given (see --help)"
   if not fileExists(opts.project): die "cannot open " & opts.project
-  tmpDir = createTempDir("nim-analyzer-", "")
+  try:
+    tmpDir = createTempDir("nim-analyzer-", "")
+  except OSError:
+    die "cannot create a temporary folder (set TMPDIR to a writable one): " &
+      getCurrentExceptionMsg()
   addExitProc(removeTmp)  # quit skips `defer`; exit procs still run
   conf.icPreparsedConfig = precompileConfig(opts.project, tmpDir)
   var graph = newModuleGraph(cache, conf)
