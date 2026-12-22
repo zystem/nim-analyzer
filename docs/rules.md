@@ -183,3 +183,33 @@ its arguments.
 - Finds: `rand`, `sample`, `shuffle`, `gauss` of `std/random`.
 - Instead: `std/sysrand` (`urandom`) for keys, tokens, nonces and passwords.
   Below the default `--fail-level`, so it does not change the exit code.
+
+## NA011 resource-leak
+
+- Level: warning.
+- Finds: a resource opened into a local variable that a path leaves the
+  routine with, still open. The resources: `open` of `syncio` (both forms),
+  `newFileStream` and `openFileStream` of `streams`, `startProcess` of
+  `osproc`, `newSocket` and `dial` of `net`, `open` of `memfiles`. Closed by
+  `close` of the same modules. Reported at the open, with where the path
+  leaves: `syncio.open opens 'f', and a path leaves readFirst at line 11
+  without closing it`.
+- How: the body of each routine is walked path by path (src/nim_analyzer/
+  paths.nim): both sides of every `if`, every branch of `case`, a loop run
+  zero or more times, `break`, `continue`, `return`, `defer` and
+  `try`/`finally` (a path that leaves runs them). Paths are kept apart, not
+  merged. A test of the open splits the paths: after `if not open(f, p):
+  return` or `if s == nil: return` (also `s.isNil`), the path that returns
+  has nothing open. A call to a `{.noreturn.}` routine (`quit`) ends its path.
+- Not reported, because the resource is no longer the routine's to close:
+  it is returned (also as the value of the body), assigned to `result`, a
+  field, a global or another variable; passed to a routine other than those
+  of the modules above (a routine of the project may close it); wrapped into
+  a new resource (`newFileStream(f)`); named inside a closure.
+- Does not find: a path that leaves by an exception (`raise`, or a call that
+  raises between the open and the close), since nearly every call may raise;
+  `let ok = open(f, p)` followed by a test of `ok` (the variable is not
+  followed, so `f` is left out); a resource opened again before it is closed;
+  a resource held in a field or a global. A routine with more than 512 paths
+  at one point is not checked.
+- Instead: `defer: f.close()` right after the open, or `try`/`finally`.

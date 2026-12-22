@@ -1,5 +1,5 @@
 # A line with an expect comment must give exactly the rules it names.
-import std/[os, osproc, random, sequtils, strutils]
+import std/[os, osproc, random, sequtils, streams, strutils]
 import checksums/md5
 import db_connector/db_sqlite
 
@@ -191,6 +191,46 @@ proc callbacksOutside() =
   apply(words, keep)
   discard execShellCmd(cbSeen)                           # expect: NA003
 
+# --- resources not closed on a path (NA011) ----------------------------------
+
+proc leakAtEnd(p: string) =
+  let f = open(p)                                        # expect: NA011
+  echo f.readLine()
+
+proc leakOnReturn(p: string): string =
+  let f = open(p)                                        # expect: NA011
+  result = f.readLine()
+  if result.len == 0: return
+  f.close()
+
+proc leakWhenOpened(p: string) =
+  var f: File
+  if open(f, p):                                         # expect: NA011
+    echo f.readLine()
+
+proc leakProcess() =
+  let x = startProcess("ls", options = {poUsePath})      # expect: NA011
+  echo x.outputStream.readAll()
+
+proc leakOnBreak(ps: seq[string]) =
+  for p in ps:
+    let f = open(p)                                      # expect: NA011
+    if p.len == 0: break
+    f.close()
+
+proc leakStream(p: string) =
+  let s = newFileStream(p)                               # expect: NA011
+  if s == nil: return
+  echo s.readAll()
+
+proc leaks() =
+  leakAtEnd("a")
+  echo leakOnReturn("a")
+  leakWhenOpened("a")
+  leakProcess()
+  leakOnBreak(@["a"])
+  leakStream("a")
+
 shell()
 injection()
 paths()
@@ -199,4 +239,5 @@ swallow()
 globalsFields()
 valuesMethods()
 callbacksOutside()
+leaks()
 echo weak("x")

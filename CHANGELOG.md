@@ -11,6 +11,14 @@ so far.
 
 ### Added
 
+- A path-sensitive engine (src/nim_analyzer/paths.nim): the body of each
+  routine is walked path by path, through `if`, `case`, loops, `break`,
+  `continue`, `return`, `defer` and `try`/`finally`; a test of the result of
+  an open splits the paths.
+- NA011 resource-leak: a file, stream, process or socket opened into a local
+  variable and not closed on a path that leaves the routine. A resource that
+  is returned, stored or passed on is not reported; paths that leave by an
+  exception are not followed.
 - Callbacks: a routine of the project passed to a routine outside the project
   (`apply(words, runEach)`, `xs.map(fromEnv)`, an anonymous `proc`) is taken
   to be called with the other arguments of that call. A parameter that reaches

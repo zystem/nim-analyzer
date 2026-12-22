@@ -72,7 +72,7 @@ suite "fixtures":
     check fileExists(r.junit)
     let want = expected(fixtures / "bad.nim")
     let got = sarifFindings(r.sarif)
-    check want.len == 49
+    check want.len == 55
     for x in want - got: checkpoint "missing: " & x
     for x in got - want: checkpoint "unexpected: " & x
     check got == want
@@ -89,7 +89,7 @@ suite "fixtures":
     check compileOk
     # NA010 is a note: below the default --fail-level (warning).
     check failing == toHashSet(["NA001", "NA002", "NA003", "NA004", "NA005",
-                                "NA006", "NA007", "NA008", "NA009"])
+                                "NA006", "NA007", "NA008", "NA009", "NA011"])
 
   test "good.nim: no finding, exit 0":
     let r = analyse("good")
