@@ -55,6 +55,38 @@ first release. When a new release is made, the one before it gets no
 security updates any more. How to verify a release: the README, "Ways to
 install".
 
+## Verifying a release
+
+The files and the image of a release are signed by the release workflow
+(Sigstore, keyless): the commands and what they print are in the README,
+"Ways to install". The release tag itself is signed with the maintainer's
+SSH key (`git tag -s`), from 0.1.0 on. The public key is in
+[docs/allowed_signers](docs/allowed_signers) (key type ed25519, fingerprint
+`SHA256:lW4afK66UsIcTD4xXiwz2vutEsLvEYqYk+pTx+MuPHo`) and in the maintainer's
+GitHub account as a signing key, so GitHub shows the tag as "Verified". To
+check it yourself:
+
+```bash
+git clone https://github.com/zystem/nim-analyzer && cd nim-analyzer
+git -c gpg.ssh.allowedSignersFile=docs/allowed_signers tag -v v0.1.0
+```
+
+```
+Good "git" signature for 10708003+zystem@users.noreply.github.com with ED25519 key SHA256:lW4afK66UsIcTD4xXiwz2vutEsLvEYqYk+pTx+MuPHo
+object 496b0738731b3fa5bb6f5a5ad5676c7659d28625
+type commit
+tag v0.1.0
+...
+```
+
+(`...` cuts the tagger line and the message; run on 2026-12-22 in a fresh
+clone; the file then came from this change.) The output must say
+`Good "git" signature` and show the fingerprint above. Compare the
+fingerprint with the one in the maintainer's GitHub account, since the file
+in the repository is only as trustworthy as the repository. A change of the
+key is announced in the release notes and made in a commit that the
+previous key signed.
+
 ## Published data on vulnerabilities
 
 Each fixed vulnerability is published as a GitHub security advisory of this
