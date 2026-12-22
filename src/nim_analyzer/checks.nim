@@ -238,6 +238,11 @@ proc report(c: Ctx; rule: RuleId; info: TLineInfo; msg: string;
 # A call to a method uses every method of the project with that name and as
 # many parameters; a call through a `proc` value uses every routine of the
 # project that is taken as a value somewhere and has the same parameter types.
+#
+# A routine of the project passed to a routine outside the project (a
+# callback: `apply(xs, handler)`) may be called there with any of the other
+# arguments of that call; what the outside routine passes from elsewhere is
+# not known.
 
 const untrusted = 0'u8
 
@@ -296,18 +301,21 @@ proc addSink(sm: var Summary; u: SinkUse) =
     if x.param == u.param and x.rule == u.rule and x.sink == u.sink: return
   sm.sinks.add u
 
+proc displayName(t: PSym): string =
+  ## A method is named with the type it is for: "draw(Square)"; an anonymous
+  ## proc by its line.
+  result = if t.name.s == ":anonymous": "the proc at line " & $t.info.line
+           else: t.name.s
+  if t.kind == skMethod and t.typ != nil and t.typ.n != nil and t.typ.n.len > 1:
+    let pt = t.typ.n[1].typ.skipTypes({tyVar, tyLent, tyAlias, tyGenericInst})
+    result.add "(" & (if pt.sym != nil: pt.sym.name.s else: typeToString(pt)) & ")"
+
 proc merge(into: var Summary; t: PSym; sm: Summary) =
   ## Adds the summary of the callee `t`; a sink's path starts at `t`.
   into.ret = into.ret + sm.ret
   for j, ls in sm.varOut: into.varOut[j] = into.varOut.getOrDefault(j) + ls
   for k, ls in sm.heapOut: into.heapOut[k] = into.heapOut.getOrDefault(k) + ls
-  # a method is named with the type it is for: "draw(Square)"; an anonymous
-  # proc by its line
-  var name = if t.name.s == ":anonymous": "the proc at line " & $t.info.line
-             else: t.name.s
-  if t.kind == skMethod and t.typ != nil and t.typ.n != nil and t.typ.n.len > 1:
-    let pt = t.typ.n[1].typ.skipTypes({tyVar, tyLent, tyAlias, tyGenericInst})
-    name.add "(" & (if pt.sym != nil: pt.sym.name.s else: typeToString(pt)) & ")"
+  let name = displayName(t)
   for u in sm.sinks:
     into.addSink SinkUse(param: u.param, rule: u.rule, sink: u.sink,
                          path: name & " -> " & u.path)
@@ -348,7 +356,35 @@ proc callSummary(c: Ctx; n: PNode; found: var bool): Summary =
     found = true
     result.merge(t, c.summaries.getOrDefault(t.key))
 
+proc callbacks(c: Ctx; n: PNode): seq[(PSym, int)] =
+  ## Routines of the project passed as an argument to a routine outside the
+  ## project (`apply(xs, handler)`, `sort(xs, cmp)`, a lambda), with the
+  ## index of the argument: the routine outside may call them.
+  let s = callee(n)
+  if s == nil or s.key in c.bodyOf or s.kind == skMethod and s.name.s in c.methods:
+    return
+  for i in 1 ..< n.len:
+    var a = skipConv(n[i])
+    if a.kind in {nkLambda, nkDo} and a.len > namePos: a = a[namePos]
+    if a.kind == nkSym and a.sym.kind in routineKinds and a.sym.key in c.bodyOf:
+      result.add (a.sym, i)
+
+proc mapCallback(ls, input: Labels): Labels =
+  ## Labels of a callback's summary, in the caller's terms: every parameter
+  ## of the callback may get any of the other arguments of the call.
+  result = ls * {untrusted}
+  if ls - {untrusted} != {}: result = result + input
+
 proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels
+
+proc callbackInput(c: Ctx; f: Flow; n: PNode; cbs: seq[(PSym, int)]): Labels =
+  ## What a routine outside the project may pass to the callbacks it got:
+  ## its other arguments.
+  for i in 1 ..< n.len:
+    var isCallback = false
+    for (_, j) in cbs:
+      if j == i: isCallback = true
+    if not isCallback: result = result + c.labelsOf(f, n[i])
 
 proc mapLabels(c: Ctx; f: Flow; call: PNode; ls: Labels): Labels =
   ## Labels of a callee's summary, in the caller's terms.
@@ -390,6 +426,12 @@ proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
   let first = if s != nil: 1 else: 0
   for i in first ..< n.safeLen:
     result = result + c.labelsOf(f, n[i])
+  # `map(xs, f)`: the result may be what a callback of the project returns
+  let cbs = c.callbacks(n)
+  if cbs.len > 0:
+    let input = c.callbackInput(f, n, cbs)
+    for (t, _) in cbs:
+      result = result + mapCallback(c.summaries.getOrDefault(t.key).ret, input)
 
 proc tainted(c: Ctx; f: Flow; n: PNode): bool = untrusted in c.labelsOf(f, n)
 
@@ -470,6 +512,14 @@ proc propagate(c: Ctx; f: var Flow; n: PNode): bool =
           result = true
       for k, ls in sm.heapOut:
         c.writeLoc(f, k, c.mapLabels(f, n, ls))
+    let cbs = if found: @[] else: c.callbacks(n)
+    if cbs.len > 0:
+      # what a callback writes into globals and fields
+      let input = c.callbackInput(f, n, cbs)
+      for (t, _) in cbs:
+        for k, ls in c.summaries.getOrDefault(t.key).heapOut:
+          c.writeLoc(f, k, mapCallback(ls, input))
+    if found: discard
     elif s != nil and n.len > 2 and firstParamIsVar(s) and isStringish(n[1].typ):
       # add(s, x), s &= x, insert(s, x): the first argument is a `var` string.
       var ls: Labels
@@ -573,13 +623,38 @@ proc checkSinks(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
     if report and untrusted in ls:
       c.report(NA006, at, m & "." & s.name.s & " uses untrusted input as a path")
 
+proc checkCallbacks(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
+                    report: bool) =
+  ## A routine of the project passed to a routine outside the project, whose
+  ## parameter reaches a sink, while another argument holds input.
+  let cbs = c.callbacks(n)
+  if cbs.len == 0: return
+  let outside = callee(n).name.s
+  let input = c.callbackInput(f, n, cbs)
+  if input == {}: return
+  for (t, i) in cbs:
+    var via: Summary
+    via.merge(t, c.summaries.getOrDefault(t.key))
+    for u in via.sinks:
+      let path = outside & " -> " & u.path
+      for l in input:
+        if l != untrusted:
+          sm.addSink SinkUse(param: l, rule: u.rule, sink: u.sink, path: path)
+      if report and untrusted in input:
+        let arg = skipConv(n[i])
+        let site = if c.inProject(arg.info): arg.info else: at
+        c.report(u.rule, site, outside & " may call " & displayName(t) &
+                 " with untrusted input, which reaches " & u.sink & " (" & path & ")")
+
 proc checkCall(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
                report: bool) =
   ## A call to a routine of the project (also through a method or a `proc`
   ## value) whose parameter reaches a sink.
   var found: bool
   let callSm = c.callSummary(n, found)
-  if not found: return
+  if not found:
+    c.checkCallbacks(f, n, at, sm, report)
+    return
   let s = callee(n)
   let name = if s != nil: s.name.s
              elif operandName(n[0]).len > 0: operandName(n[0])

@@ -72,7 +72,7 @@ suite "fixtures":
     check fileExists(r.junit)
     let want = expected(fixtures / "bad.nim")
     let got = sarifFindings(r.sarif)
-    check want.len == 43
+    check want.len == 49
     for x in want - got: checkpoint "missing: " & x
     for x in got - want: checkpoint "unexpected: " & x
     check got == want
