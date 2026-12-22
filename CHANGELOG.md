@@ -9,7 +9,17 @@ so far.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
+The first release.
+
 ### Added
+
+- The image `ghcr.io/zystem/nim-analyzer` (linux/amd64, with the Nim 2.4.2
+  toolchain) and the archive with the same binary, made from a tag by
+  `.github/workflows/release.yml` and signed by the shared
+  `release-program.yml` of zystem/ci (provenance, SBOM, signed
+  `SHA256SUMS`, cosign on the image).
 
 - Rules NA001 to NA010 on Nim's typed AST: shell and command injection, SQL
   built at run time and SQL injection, paths from input, secrets compared
@@ -50,6 +60,10 @@ so far.
   with the same parameter types.
 
 ### Fixed
+
+- A temporary folder that cannot be made (a read-only `/tmp`) gave an
+  unhandled exception and exit code 1, the code for findings; it is now exit
+  code 2 with a message that names `TMPDIR`.
 
 - `--sarif` and `--junit` into a folder that does not exist: the folder is now
   created; a file that cannot be written gives exit code 2 (it was an

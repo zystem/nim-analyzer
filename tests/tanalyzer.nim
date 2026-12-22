@@ -2,7 +2,7 @@
 ## output with parsers. A line "# expect: NA001" in a fixture means exactly one
 ## finding of that rule on that line; no other finding is allowed.
 
-import std/[json, os, osproc, sets, streams, strutils, syncio, unittest,
+import std/[json, os, osproc, sets, streams, strtabs, strutils, syncio, unittest,
   xmlparser, xmltree]
 
 const
@@ -135,6 +135,21 @@ suite "command line":
     writeFile(fixtureOut / "plain", "")
     let (_, code) = run(["--junit:" & fixtureOut / "plain" / "x.xml", "fixtures/good.nim"])
     check code == 2
+
+  test "a temporary folder that cannot be made is exit 2":
+    # TMPDIR names a regular file: createTempDir fails
+    writeFile(fixtureOut / "notadir", "")
+    let p = startProcess(bin, workingDir = here, args = ["fixtures/good.nim"],
+                         env = newStringTable({"TMPDIR": fixtureOut / "notadir",
+                                               "PATH": getEnv("PATH"),
+                                               "HOME": getEnv("HOME")}),
+                         options = {poStdErrToStdOut})
+    let output = p.outputStream.readAll()
+    let code = p.waitForExit()
+    p.close()
+    checkpoint output
+    check code == 2
+    check "cannot create a temporary folder" in output
 
   test "--list-rules names every rule":
     let (output, code) = run(["--list-rules"])

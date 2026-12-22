@@ -38,37 +38,55 @@ arguments are filled in (so `execProcess(cmd)` is known to use `/bin/sh`).
 
 ## Try it
 
-Needs a Nim 2.4 toolchain with its `compiler/` sources (the analyser is built
-with, and checks code with, the compiler of that toolchain): 2.4.0 and 2.4.2
-were run. Run on 2026-12-20, Linux amd64, Nim 2.4.0:
+With Docker, nothing else to install. The image holds the analyser and the
+Nim 2.4.2 toolchain it checks code with. Mount the project read-only at
+`/src`; the analyser needs a writable `/tmp` only. In a clone of this
+repository:
 
 ```bash
-nimble build_analyzer
-```
-
-The binary is `build/nim-analyzer`. Check the example:
-
-```bash
-build/nim-analyzer examples/demo.nim
+docker run --rm --read-only --tmpfs /tmp -v "$PWD/examples:/src:ro" ghcr.io/zystem/nim-analyzer:0.1.0 demo.nim
 ```
 
 ```
-examples/demo.nim:4:23: warning: [NA002 shell-exec-dynamic] os.execShellCmd runs a shell command built at run time
-examples/demo.nim:7:9: warning: [NA007 secret-compare] 'token' looks like a secret and is compared with ==
-examples/demo.nim:9:1: error: [NA003 command-injection] grepFor passes untrusted input to os.execShellCmd (grepFor -> os.execShellCmd)
-examples/demo.nim:11:16: error: [NA003 command-injection] osproc.execCmd runs a shell command that holds untrusted input
+demo.nim:4:23: warning: [NA002 shell-exec-dynamic] os.execShellCmd runs a shell command built at run time
+demo.nim:7:9: warning: [NA007 secret-compare] 'token' looks like a secret and is compared with ==
+demo.nim:9:1: error: [NA003 command-injection] grepFor passes untrusted input to os.execShellCmd (grepFor -> os.execShellCmd)
+demo.nim:11:16: error: [NA003 command-injection] osproc.execCmd runs a shell command that holds untrusted input
 ```
+
+(Run on 2026-12-22 with an image built from this repository's `Dockerfile`,
+before 0.1.0 was published; the published image is built by the same file.)
 
 The exit code is 1 (findings at or above `warning`). Line 4 is NA002: inside
 `grepFor` the command is built from a parameter, not from untrusted input.
 Line 9 is NA003: the call passes `paramStr(1)` to that parameter, and the
 summary of `grepFor` says the parameter reaches `execShellCmd`.
 
-For CI, write SARIF and JUnit as well:
+For CI, write SARIF and JUnit as well. The project's folder is mounted
+read-write so that the files land in it, and the analyser runs as your user
+so that it may write there (the image's own user, 65534, may not: exit code
+2, "cannot write"):
 
 ```bash
-build/nim-analyzer --sarif:build/nim-analyzer.sarif --junit:build/nim-analyzer.xml src/myproject.nim
+docker run --rm --tmpfs /tmp --user "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/zystem/nim-analyzer:0.1.0 --sarif:build/nim-analyzer.sarif --junit:build/nim-analyzer.xml src/myproject.nim
 ```
+
+It prints the findings as above, exits with 1 and leaves
+`build/nim-analyzer.sarif` and `build/nim-analyzer.xml` (run on 2026-12-22
+with the local image).
+
+A project with nimble dependencies needs them in the container too: mount
+the folder that holds them and pass `--path:DIR` for each, as to `nim check`.
+
+From source, with a Nim 2.4 toolchain that has its `compiler/` sources (2.4.0
+and 2.4.2 were run):
+
+```bash
+nimble build_analyzer
+build/nim-analyzer examples/demo.nim
+```
+
+It prints the same four lines, with `examples/` in front of the paths.
 
 Next: the rules and what each one does not find, [docs/rules.md](docs/rules.md).
 
@@ -105,9 +123,28 @@ unless `--hints` or `--warnings` is given.
 
 | Way | For |
 |---|---|
-| `nimble build_analyzer` in a clone | development and CI (the only way in 0.1.0) |
+| The image `ghcr.io/zystem/nim-analyzer:0.1.0` (linux/amd64) | CI and everyday use: it holds the Nim 2.4.2 toolchain the analyser needs |
+| The archive `nim-analyzer-0.1.0-linux-amd64-musl.tar.gz` of the GitHub release | only where Nim 2.4.2 is at `/usr/local/src/nim` on a musl system, as in `ghcr.io/zystem/nim:2.4.2-alpine`: the binary reads that toolchain at the paths of its build (its `README.txt` says so) |
+| `nimble build_analyzer` in a clone | development, or another Nim 2.4 toolchain |
 
-There is no release, image or package yet.
+Each release is made by `.github/workflows/release.yml` from a tag, with the
+shared workflow `release-program.yml` of zystem/ci: the image is signed with
+cosign (keyless) and has a provenance attestation in the registry; the
+archive has a provenance attestation (`.intoto.jsonl`), an SPDX SBOM, and a
+signed `SHA256SUMS`. The archive holds the same binary as the image (copied
+out of it). SLSA Build L2: the files are built by this repository's own job.
+Verify before use:
+
+```bash
+gh attestation verify nim-analyzer-0.1.0-linux-amd64-musl.tar.gz --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
+```
+
+```bash
+gh attestation verify oci://ghcr.io/zystem/nim-analyzer:0.1.0 --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
+```
+
+Not run yet: these commands and their output are added here after the first
+release.
 
 ## Glossary
 
