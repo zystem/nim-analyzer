@@ -213,3 +213,35 @@ its arguments.
   a resource held in a field or a global. A routine with more than 512 paths
   at one point is not checked.
 - Instead: `defer: f.close()` right after the open, or `try`/`finally`.
+
+## NA012 use-after-close
+
+- Level: warning.
+- Finds, on the same paths and for the same resources as NA011:
+  - a resource used after a path closed it: a call of a routine of its
+    module (`f.readLine()`, `s.readAll()`, `f.write(x)`), or a field or an
+    index read (`m.size`). Reported at the use: `syncio.readLine uses 'f'
+    after a path closed it at line 6`;
+  - a File or a Process closed a second time: `'f' is closed again after a
+    path closed it at line 12`. A second `close` of a File calls `fclose` on
+    a FILE that was freed; of a Process, closes its handles again, whose
+    numbers may by then belong to other files.
+- Reported when at least one path reaches the use closed, as with NA011:
+  `if done: s.close()` followed by `s.readAll()` is reported. The line of the
+  close is the first close that a path reached it from. A `close` in a
+  `defer` that follows an explicit `close` is a second close.
+- Not reported:
+  - a second `close` of a FileStream, a Socket or a MemFile, which do
+    nothing the second time (they set their handle to nil or to an invalid
+    value);
+  - a test of the variable (`f.isNil`, `f == nil`, `$f`), or `echo f`;
+  - a use after the variable was opened again (`f = open(p)`) or given
+    another value;
+  - a resource passed to a routine outside its module after a close (that
+    routine may test it).
+- Does not find: the cases NA011 does not follow (a path that leaves by an
+  exception, `let ok = open(f, p)`, a resource in a field or a global); two
+  variables that hold the same resource (`let g = f` hands it over, and `f`
+  is no longer followed).
+- Instead: close a resource once, after its last use; use `defer:
+  f.close()` and no explicit `close`, or open it again before using it.

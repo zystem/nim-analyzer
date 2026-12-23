@@ -104,4 +104,32 @@ proc wrapped(p: string) =
 
 echo closedByDefer("a"); closedByFinally("a"); discard returned("a")
 discard stored("a"); kept("a"); passedOn("a"); discard captured("a")
+proc openedAgain(p: string) =
+  var f = open(p)
+  f.close()
+  f = open(p)
+  echo f.readLine()
+  f.close()
+
+proc nilAfterClose(p: string) =
+  var f: File
+  if not open(f, p): return
+  echo f.readLine()
+  f.close()
+  if f.isNil: echo "never opened"
+
+proc openedInLoop(ps: seq[string]) =
+  for p in ps:
+    let f = open(p)
+    echo f.readLine()
+    f.close()
+
+proc streamTwice(p: string) =
+  # a FileStream that is closed again does nothing (fsClose sets f to nil)
+  let s = newFileStream(p)
+  if s == nil: return
+  s.close()
+  s.close()
+
 streamNil("a"); stops("a"); loopsUntilEnd("a"); everyBranch("a", 1); wrapped("a")
+openedAgain("a"); nilAfterClose("a"); openedInLoop(@["a"]); streamTwice("a")
