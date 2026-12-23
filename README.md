@@ -13,7 +13,8 @@ follows untrusted input through local variables, globals, fields of objects,
 closures, `proc` values, methods, callbacks given to the standard library and
 across the calls of the project's own routines, but it does not look into the
 body of a routine outside the project (see [docs/rules.md](docs/rules.md)), it
-is version 0.1.0, and it has no path-sensitive engine yet. It is not a style linter.
+is version 0.1.0, and its path-sensitive engine has one rule so far
+(NA011, a file, stream, process or socket not closed on some path). It is not a style linter.
 
 ## How it works
 
@@ -26,7 +27,8 @@ is version 0.1.0, and it has no path-sensitive engine yet. It is not a style lin
                        │ typed AST of every routine and every module's
                        │ top-level code (hook: graph.strongSemCheck)
                        ▼
-                   rules (src/nim_analyzer/checks.nim)
+                   rules (src/nim_analyzer/checks.nim; the paths of
+                   each routine: src/nim_analyzer/paths.nim)
                        │
                        ▼
                    text │ SARIF 2.1.0 │ JUnit XML │ exit code
@@ -230,13 +232,21 @@ projects (nim-globmatch, nim-promlite, nim-kubeclient, imagepin, nimgrpc and
 its protoc plugin, two exporters, ringstore, kubik): the same findings as
 0.1.0, none added or lost.
 
+What was run (2026-12-23, the path engine and NA011): `nimble test` (12 cases
+pass; six leaks in tests/fixtures/bad.nim, twelve closed or passed-on
+resources in tests/fixtures/good.nim), the analyser on itself (no finding),
+line coverage 93.8 %, and the same ten projects: no NA011 there and no other
+finding changed. Not run: a project known to leak a file.
+
 Plan, roughly in order:
 1. Input followed across the project's routines, globals, fields, closures,
    `proc` values, methods and callbacks given to routines outside the project
    (`sequtils.apply(xs, check)`): done, see docs/rules.md.
-2. A path-sensitive engine in the manner of the clang static analyzer:
-   nil dereference, use after `=destroy`/`close`, unchecked results of C calls,
-   index out of range, resource leaks (files, sockets, processes).
+2. A path-sensitive engine in the manner of the clang static analyzer. The
+   engine and its first rule, resource leaks (NA011: files, streams,
+   processes, sockets), are done; next: use after `close`, nil dereference,
+   unchecked results of C calls, index out of range, paths that leave by an
+   exception.
 3. Branch coverage of Nim code (in the manner of gcov, but on the Nim
    source): the same front end puts a counter on every branch of the typed
    AST, after templates and macros are expanded, for the whole project: both

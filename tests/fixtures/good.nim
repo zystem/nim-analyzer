@@ -1,5 +1,5 @@
 # Nothing here may give a finding.
-import std/[os, osproc, strutils, sysrand]
+import std/[os, osproc, streams, strutils, sysrand]
 import db_connector/db_sqlite
 
 proc run() =
@@ -31,3 +31,77 @@ proc macJose(k: string): string = "HS" & k
 proc pick(alg, tokenLabel, wantLabel, sig: string): bool =
   alg == macJose("256") or tokenLabel == wantLabel or sig == ""
 echo pick("a", "b", "c", "d"), algOf("x")
+
+# Resources closed on every path, or passed on: no NA011.
+type Holder = object
+  f: File
+var keptFile: File
+
+proc closedByDefer(p: string): string =
+  let f = open(p)
+  defer: f.close()
+  if p.len == 0: return ""
+  f.readLine()
+
+proc closedByFinally(p: string) =
+  var f: File
+  if not open(f, p): return
+  try:
+    echo f.readLine()
+  finally:
+    close(f)
+
+proc returned(p: string): File =
+  let f = open(p)
+  f
+
+proc stored(p: string): Holder =
+  let f = open(p)
+  result.f = f
+
+proc kept(p: string) =
+  let f = open(p)
+  keptFile = f
+
+proc closeIt(f: File) = f.close()
+
+proc passedOn(p: string) =
+  let f = open(p)
+  closeIt(f)
+
+proc captured(p: string): proc () =
+  let f = open(p)
+  result = proc () = f.close()
+
+proc streamNil(p: string) =
+  let s = newFileStream(p)
+  if s.isNil: return
+  defer: s.close()
+  echo s.readAll()
+
+proc stops(p: string) =
+  let f = open(p)
+  if p.len == 0: quit(1)
+  f.close()
+
+proc loopsUntilEnd(p: string) =
+  let f = open(p)
+  while true:
+    if f.endOfFile: break
+    echo f.readLine()
+  f.close()
+
+proc everyBranch(p: string; k: int) =
+  let f = open(p)
+  case k
+  of 0: f.close()
+  else: f.close()
+
+proc wrapped(p: string) =
+  let f = open(p)
+  let s = newFileStream(f)
+  s.close()
+
+echo closedByDefer("a"); closedByFinally("a"); discard returned("a")
+discard stored("a"); kept("a"); passedOn("a"); discard captured("a")
+streamNil("a"); stops("a"); loopsUntilEnd("a"); everyBranch("a", 1); wrapped("a")

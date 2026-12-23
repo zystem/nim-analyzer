@@ -5,7 +5,8 @@ type
     lvNote = "note", lvWarning = "warning", lvError = "error"
 
   RuleId* = enum
-    NA001, NA002, NA003, NA004, NA005, NA006, NA007, NA008, NA009, NA010
+    NA001, NA002, NA003, NA004, NA005, NA006, NA007, NA008, NA009, NA010,
+    NA011
 
   Rule* = object
     id*: RuleId
@@ -59,6 +60,10 @@ const rules*: array[RuleId, Rule] = [
   Rule(id: NA010, name: "insecure-random", level: lvNote,
     short: "std/random is used (not a cryptographic generator)",
     help: "For keys, tokens, nonces and passwords use std/sysrand (urandom)."),
+  Rule(id: NA011, name: "resource-leak", level: lvWarning,
+    short: "a file, stream, process or socket is not closed on some path",
+    help: "Close it on every path: `defer: x.close()` right after the open, " &
+      "or try/finally."),
 ]
 
 proc `<`*(a, b: Finding): bool =

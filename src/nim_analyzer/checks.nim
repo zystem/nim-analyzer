@@ -5,7 +5,7 @@
 
 import std/[sets, strutils, tables]
 import compiler/[ast, astalgo, lineinfos, msgs, options, types]
-import findings
+import findings, paths
 
 type
   Labels = set[uint8]
@@ -823,6 +823,16 @@ proc collectValues(c: Ctx; n: PNode; seen: var HashSet[int]) =
   else: discard
   for i in 0 ..< n.safeLen: c.collectValues(n[i], seen)
 
+proc checkLeaks(c: Ctx; owner: PSym; body: PNode) =
+  ## NA011 on the paths of one routine (paths.nim).
+  let nested = proc (n: PNode): PNode = c.nestedBody(n)
+  for l in leaks(owner, body, nested):
+    if not c.inProject(l.opened): continue
+    let where = if l.atEnd: "reaches the end of " & displayName(owner)
+                else: "leaves " & displayName(owner) & " at line " & $l.exit.line
+    c.report(NA011, l.opened, l.what & " opens '" & l.name & "', and a path " &
+             where & " without closing it")
+
 proc finish*(c: Ctx) =
   ## Computes the summaries of the routines until none changes, then checks
   ## every body once and reports.
@@ -846,6 +856,8 @@ proc finish*(c: Ctx) =
         changed = true
     if not changed and not c.heapChanged: break
   for (owner, body) in c.bodies:
+    if owner.isRoutine:
+      c.checkLeaks(owner, body)
     # A nested routine is reported inside its outer routine, where what it
     # captures has its labels.
     if owner.isRoutine and owner.owner != nil and owner.owner.kind in routineKinds:
