@@ -231,6 +231,45 @@ proc leaks() =
   leakOnBreak(@["a"])
   leakStream("a")
 
+# --- resources used or closed again after a close (NA012) --------------------
+
+proc readClosed(p: string) =
+  let f = open(p)
+  f.close()
+  echo f.readLine()                                      # expect: NA012
+
+proc closedTwice(p: string) =
+  let f = open(p)
+  defer: f.close()                                       # expect: NA012
+  echo f.readLine()
+  f.close()
+
+proc closedOnOnePath(p: string; done: bool) =
+  let s = newFileStream(p)
+  if s == nil: return
+  if done: s.close()
+  echo s.readAll()                                       # expect: NA012
+  s.close()
+
+proc closedInLoop(xs: seq[string]) =
+  let f = open("out.txt", fmWrite)
+  defer: f.close()                                       # expect: NA012
+  for x in xs:
+    f.write(x)                                           # expect: NA012
+    f.close()                                            # expect: NA012
+
+proc processTwice() =
+  let x = startProcess("ls", options = {poUsePath})
+  x.close()
+  x.close()                                              # expect: NA012
+
+proc afterClose() =
+  readClosed("a")
+  closedTwice("a")
+  closedOnOnePath("a", true)
+  closedInLoop(@["a"])
+  processTwice()
+
 shell()
 injection()
 paths()
@@ -240,4 +279,5 @@ globalsFields()
 valuesMethods()
 callbacksOutside()
 leaks()
+afterClose()
 echo weak("x")

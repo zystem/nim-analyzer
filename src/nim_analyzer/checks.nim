@@ -823,15 +823,24 @@ proc collectValues(c: Ctx; n: PNode; seen: var HashSet[int]) =
   else: discard
   for i in 0 ..< n.safeLen: c.collectValues(n[i], seen)
 
-proc checkLeaks(c: Ctx; owner: PSym; body: PNode) =
-  ## NA011 on the paths of one routine (paths.nim).
+proc checkPaths(c: Ctx; owner: PSym; body: PNode) =
+  ## NA011 and NA012 on the paths of one routine (paths.nim).
   let nested = proc (n: PNode): PNode = c.nestedBody(n)
-  for l in leaks(owner, body, nested):
+  let found = check(owner, body, nested)
+  for l in found.leaks:
     if not c.inProject(l.opened): continue
     let where = if l.atEnd: "reaches the end of " & displayName(owner)
                 else: "leaves " & displayName(owner) & " at line " & $l.exit.line
     c.report(NA011, l.opened, l.what & " opens '" & l.name & "', and a path " &
              where & " without closing it")
+  for m in found.misuses:
+    if not c.inProject(m.at): continue
+    let closed = "after a path closed it at line " & $m.closed.line
+    let msg =
+      if m.again: "'" & m.name & "' is closed again " & closed
+      elif m.what == "": "'" & m.name & "' is read " & closed
+      else: m.what & " uses '" & m.name & "' " & closed
+    c.report(NA012, m.at, msg)
 
 proc finish*(c: Ctx) =
   ## Computes the summaries of the routines until none changes, then checks
@@ -857,7 +866,7 @@ proc finish*(c: Ctx) =
     if not changed and not c.heapChanged: break
   for (owner, body) in c.bodies:
     if owner.isRoutine:
-      c.checkLeaks(owner, body)
+      c.checkPaths(owner, body)
     # A nested routine is reported inside its outer routine, where what it
     # captures has its labels.
     if owner.isRoutine and owner.owner != nil and owner.owner.kind in routineKinds:

@@ -6,7 +6,7 @@ type
 
   RuleId* = enum
     NA001, NA002, NA003, NA004, NA005, NA006, NA007, NA008, NA009, NA010,
-    NA011
+    NA011, NA012
 
   Rule* = object
     id*: RuleId
@@ -64,6 +64,9 @@ const rules*: array[RuleId, Rule] = [
     short: "a file, stream, process or socket is not closed on some path",
     help: "Close it on every path: `defer: x.close()` right after the open, " &
       "or try/finally."),
+  Rule(id: NA012, name: "use-after-close", level: lvWarning,
+    short: "a resource is used, or a file or process closed again, after a close",
+    help: "Close it once, after its last use; to use it again, open it again first."),
 ]
 
 proc `<`*(a, b: Finding): bool =

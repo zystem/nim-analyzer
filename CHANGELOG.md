@@ -19,6 +19,11 @@ so far.
   variable and not closed on a path that leaves the routine. A resource that
   is returned, stored or passed on is not reported; paths that leave by an
   exception are not followed.
+- NA012 use-after-close: on the same paths, a resource used by a routine of
+  its module (or a field of it read) after a path closed it, and a File or a
+  Process closed a second time (`fclose` of a freed FILE; handles closed
+  again). A second close of a FileStream, a Socket or a MemFile does nothing
+  and is not reported.
 - Callbacks: a routine of the project passed to a routine outside the project
   (`apply(words, runEach)`, `xs.map(fromEnv)`, an anonymous `proc`) is taken
   to be called with the other arguments of that call. A parameter that reaches

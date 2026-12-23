@@ -12,15 +12,20 @@
 ## global, given to a routine outside the modules that define it, captured by
 ## a closure) is no longer the routine's to close, and is not reported.
 ## Paths that leave by an exception are not followed.
+##
+## The second is NA012: a resource used by a routine of its module after a
+## path closed it (`f.close(); f.readLine()`), or closed twice when a second
+## close is not harmless (a File: `fclose` of a freed FILE; a Process: its
+## handles, which may by then be numbers of other files).
 
 import std/[sets, tables]
 import compiler/[ast, astalgo, lineinfos]
 
 type
-  St = enum
-    stClosed   ## not open: never opened, closed, or the open failed
-    stOpen
-    stUnknown  ## passed on, or opened in a way whose result is not followed
+  St = int32
+    ## stClosed: not open (never opened, or the open failed); stOpen;
+    ## stUnknown: passed on, or opened in a way whose result is not followed;
+    ## stShut + k: closed by the close at site k (Walker.closes)
 
   State = seq[St]  ## by the number of the resource; a missing one is stClosed
   Paths = seq[State]
@@ -36,6 +41,7 @@ type
     sym: PSym
     opened: TLineInfo
     what: string
+    kind: string    ## the name of its type: "File", "FileStream", ...
 
   Walker = object
     owner: PSym
@@ -44,6 +50,9 @@ type
     exits: seq[(State, TLineInfo, bool)]  ## state, where, at the end
     targets: seq[Target]
     fins: seq[PNode]
+    closes: seq[TLineInfo]       ## the sites of `close`, by number
+    closeAt: Table[string, int]  ## a site's place, by its line and column
+    misuses: Table[string, Misuse]
     tooMany: bool
 
   Leak* = object
@@ -53,8 +62,25 @@ type
     exit*: TLineInfo    ## the `return` the path leaves by
     atEnd*: bool        ## the path leaves at the end of the routine instead
 
+  Misuse* = object
+    at*: TLineInfo      ## the use, or the second close
+    name*: string       ## the variable
+    what*: string       ## "streams.readLine"; "" for a field or an index
+    closed*: TLineInfo  ## the close a path reached it from (the first line)
+    again*: bool        ## a second close, not a use
+
+  Found* = object
+    leaks*: seq[Leak]
+    misuses*: seq[Misuse]
+
 const
+  stClosed = 0'i32
+  stOpen = 1'i32
+  stUnknown = 2'i32
+  stShut = 3'i32
   maxPaths = 512
+  # a second close of these is not harmless (see the top)
+  closeOnce = ["File", "Process"]
   # modules whose routines use a resource without taking it over
   resourceModules = ["syncio", "streams", "osproc", "net", "asyncnet",
                      "nativesockets", "memfiles"]
@@ -84,18 +110,20 @@ proc strip(n: PNode): PNode =
       result.len > 0:
     result = result[^1]
 
-proc isResourceType(t: PType): bool =
-  ## File (a `ptr CFile`), FileStream, Process, Socket, MemFile: the name is
-  ## looked at on every layer, since `ptr` and `ref` hide it.
+proc resourceName(t: PType): string =
+  ## File (a `ptr CFile`), FileStream, Process, Socket, MemFile, or "": the
+  ## name is looked at on every layer, since `ptr` and `ref` hide it.
   var t = t
   while t != nil:
     if t.sym != nil and t.sym.name.s in ["File", "FileStream", "Process",
         "Socket", "AsyncSocket", "MemFile"] and moduleOf(t.sym) in resourceModules:
-      return true
+      return t.sym.name.s
     if t.kind in abstractInst + {tyVar, tyLent, tySink} and t.len > 0:
       t = t.skipModifier
     else:
-      return false
+      return ""
+
+proc isResourceType(t: PType): bool = resourceName(t) != ""
 
 proc isOpener(s: PSym): bool =
   if s == nil or s.typ == nil or not isResourceType(s.typ.returnType): return false
@@ -194,7 +222,36 @@ proc register(w: var Walker; s: PSym; at: PNode; what: PSym) =
   if s.key notin w.res:
     # at the name of the routine, not at the parenthesis of the call
     let info = if at.kind in nkCallKinds and at.len > 0: at[0].info else: at.info
-    w.res[s.key] = Res(idx: w.res.len, sym: s, opened: info, what: moduleOf(what) & "." & what.name.s)
+    w.res[s.key] = Res(idx: w.res.len, sym: s, opened: info,
+                       what: moduleOf(what) & "." & what.name.s,
+                       kind: resourceName(s.typ))
+
+proc site(i: TLineInfo): string =
+  $i.fileIndex.int & ":" & $i.line & ":" & $i.col
+
+proc closeSite(w: var Walker; at: TLineInfo): St =
+  let k = site(at)
+  if k notin w.closeAt:
+    w.closeAt[k] = w.closes.len
+    w.closes.add at
+  stShut + w.closeAt[k].St
+
+proc misuse(w: var Walker; ps: Paths; r: PSym; at: TLineInfo; what: string;
+            again: bool) =
+  ## Records a use (or a second close) of `r` at `at` when a path reaches it
+  ## closed.
+  let i = w.idx(r)
+  var first = -1
+  for s in ps:
+    let st = s.get(i)
+    if st >= stShut:
+      let c = w.closes[st - stShut]
+      if first < 0 or c.line < w.closes[first].line: first = (st - stShut).int
+  if first < 0: return
+  let k = site(at)
+  if k notin w.misuses:
+    w.misuses[k] = Misuse(at: at, name: r.name.s, what: what,
+                          closed: w.closes[first], again: again)
 
 # --- the walk --------------------------------------------------------------
 
@@ -220,7 +277,10 @@ proc call(w: var Walker; n: PNode; ps: Paths): Paths =
   result = ps
   if isClose(s) and n.len > 1:
     let r = w.tracked(n[1])
-    if r != nil: return result.put(w.idx(r), stClosed)
+    if r != nil:
+      if w.res[r.key].kind in closeOnce:
+        w.misuse(result, r, n[0].info, "", again = true)
+      return result.put(w.idx(r), w.closeSite(n[0].info))
   let m = moduleOf(s)
   # a routine of the modules of resources uses them, unless it wraps one into
   # a new resource (newFileStream(f) closes f when the stream is closed)
@@ -230,6 +290,8 @@ proc call(w: var Walker; n: PNode; ps: Paths): Paths =
   for i in 1 ..< n.len:
     let r = w.tracked(n[i])
     if r != nil:
+      if m in resourceModules and looks:
+        w.misuse(result, r, n[0].info, m & "." & s.name.s, again = false)
       if not looks: result = w.escape(result, r)
     else:
       result = w.exec(n[i], result)
@@ -440,7 +502,9 @@ proc exec(w: var Walker; n: PNode; ps: Paths): Paths =
   of nkDotExpr, nkCheckedFieldExpr, nkBracketExpr, nkDerefExpr, nkHiddenDeref:
     # `p.outputStream`, `x[i]`: a part of the value is read
     result = ps
-    if w.tracked(n[0]) == nil: result = w.exec(n[0], result)
+    let r = w.tracked(n[0])
+    if r != nil: w.misuse(result, r, n.info, "", again = false)
+    else: result = w.exec(n[0], result)
     for i in 1 ..< n.len: result = w.exec(n[i], result)
   of nkEmpty, nkNone, nkLiterals, nkNilLit, nkType, nkCommentStmt, nkPragma,
      nkTypeSection, nkConstSection, nkMacroDef, nkTemplateDef, nkMixinStmt,
@@ -450,8 +514,9 @@ proc exec(w: var Walker; n: PNode; ps: Paths): Paths =
     result = ps
     for i in 0 ..< n.safeLen: result = w.exec(n[i], result)
 
-proc leaks*(owner: PSym; body: PNode; nested: proc (n: PNode): PNode): seq[Leak] =
-  ## The resources of `owner` that a path leaves without closing.
+proc check*(owner: PSym; body: PNode; nested: proc (n: PNode): PNode): Found =
+  ## The resources of `owner` that a path leaves without closing, and those
+  ## a path uses or closes again after closing them.
   var w = Walker(owner: owner, nested: nested)
   let outs = w.exec(body, @[newSeq[St]()])
   for s in outs: w.exits.add (s, owner.info, true)
@@ -460,5 +525,6 @@ proc leaks*(owner: PSym; body: PNode; nested: proc (n: PNode): PNode): seq[Leak]
   for (s, at, atEnd) in w.exits:
     for r in w.res.values:
       if s.get(r.idx) == stOpen and not seen.containsOrIncl(r.idx):
-        result.add Leak(opened: r.opened, name: r.sym.name.s, what: r.what,
-                        exit: at, atEnd: atEnd)
+        result.leaks.add Leak(opened: r.opened, name: r.sym.name.s, what: r.what,
+                              exit: at, atEnd: atEnd)
+  for m in w.misuses.values: result.misuses.add m
