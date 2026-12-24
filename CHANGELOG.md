@@ -24,6 +24,11 @@ so far.
   Process closed a second time (`fclose` of a freed FILE; handles closed
   again). A second close of a FileStream, a Socket or a MemFile does nothing
   and is not reported.
+- NA013 nil-deref: on the same paths, a local `ref` or `ptr` dereferenced
+  where it is surely nil: declared without a value, assigned `nil`, or on the
+  nil side of a test (`if x == nil: echo "none"`, then `x.f`). A value from a
+  call or a parameter is not reported until a test says it is nil. A failed
+  `assert` or `doAssert` now ends its path for the path rules.
 - Callbacks: a routine of the project passed to a routine outside the project
   (`apply(words, runEach)`, `xs.map(fromEnv)`, an anonymous `proc`) is taken
   to be called with the other arguments of that call. A parameter that reaches

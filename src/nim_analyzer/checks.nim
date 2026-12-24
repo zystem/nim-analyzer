@@ -824,7 +824,7 @@ proc collectValues(c: Ctx; n: PNode; seen: var HashSet[int]) =
   for i in 0 ..< n.safeLen: c.collectValues(n[i], seen)
 
 proc checkPaths(c: Ctx; owner: PSym; body: PNode) =
-  ## NA011 and NA012 on the paths of one routine (paths.nim).
+  ## NA011, NA012 and NA013 on the paths of one routine (paths.nim).
   let nested = proc (n: PNode): PNode = c.nestedBody(n)
   let found = check(owner, body, nested)
   for l in found.leaks:
@@ -841,6 +841,10 @@ proc checkPaths(c: Ctx; owner: PSym; body: PNode) =
       elif m.what == "": "'" & m.name & "' is read " & closed
       else: m.what & " uses '" & m.name & "' " & closed
     c.report(NA012, m.at, msg)
+  for d in found.nilDerefs:
+    if not c.inProject(d.at): continue
+    c.report(NA013, d.at, "'" & d.name & "' is dereferenced while nil on a path: " &
+             d.why & " at line " & $d.since.line)
 
 proc finish*(c: Ctx) =
   ## Computes the summaries of the routines until none changes, then checks
