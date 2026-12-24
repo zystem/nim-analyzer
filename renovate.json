@@ -9,7 +9,9 @@
   "schedule": ["before 6am on monday"],
   "prConcurrentLimit": 5,
   "commitMessagePrefix": "ci:",
-  "dependencyDashboard": false,
+  "dependencyDashboard": {
+    "enabled": false
+  },
   "automerge": false,
   "osvVulnerabilityAlerts": true,
   "packageRules": [
