@@ -40,6 +40,8 @@ type
     heapChanged: bool
     methods: Table[string, seq[PSym]]  ## name -> the methods of the project
     procValues: seq[PSym]       ## routines of the project taken as a value
+    nilReturns: Table[int, int] ## routine -> the line where a path of it
+                                ## returns nil (paths.nim)
 
   Sink = object
     modules: seq[string]
@@ -823,10 +825,27 @@ proc collectValues(c: Ctx; n: PNode; seen: var HashSet[int]) =
   else: discard
   for i in 0 ..< n.safeLen: c.collectValues(n[i], seen)
 
+proc nilFrom(c: Ctx): proc (s: PSym): int =
+  result = proc (s: PSym): int = c.nilReturns.getOrDefault(s.key)
+
+proc findNilReturns(c: Ctx) =
+  ## The routines of the project that return nil on a path, found again until
+  ## none is added: `result = find(k)` returns nil when `find` does.
+  let nested = proc (n: PNode): PNode = c.nestedBody(n)
+  for _ in 0 ..< 50:
+    var changed = false
+    for (owner, body) in c.bodies:
+      if not owner.isRoutine or owner.key in c.nilReturns: continue
+      let line = check(owner, body, nested, c.nilFrom).returnsNil
+      if line > 0:
+        c.nilReturns[owner.key] = line
+        changed = true
+    if not changed: break
+
 proc checkPaths(c: Ctx; owner: PSym; body: PNode) =
   ## NA011, NA012 and NA013 on the paths of one routine (paths.nim).
   let nested = proc (n: PNode): PNode = c.nestedBody(n)
-  let found = check(owner, body, nested)
+  let found = check(owner, body, nested, c.nilFrom)
   for l in found.leaks:
     if not c.inProject(l.opened): continue
     let where = if l.atEnd: "reaches the end of " & displayName(owner)
@@ -843,8 +862,15 @@ proc checkPaths(c: Ctx; owner: PSym; body: PNode) =
     c.report(NA012, m.at, msg)
   for d in found.nilDerefs:
     if not c.inProject(d.at): continue
-    c.report(NA013, d.at, "'" & d.name & "' is dereferenced while nil on a path: " &
-             d.why & " at line " & $d.since.line)
+    if d.call != "" and d.why != "":
+      c.report(NA013, d.at, "the result of " & d.call & " is dereferenced on a " &
+               "path where it was " & d.why & " at line " & $d.since.line)
+    elif d.call != "":
+      c.report(NA013, d.at, "the result of " & d.call & " is dereferenced with no " &
+               "test, and " & d.call & " can return nil (line " & $d.since.line & ")")
+    else:
+      c.report(NA013, d.at, "'" & d.name & "' is dereferenced while nil on a path: " &
+               d.why & " at line " & $d.since.line)
 
 proc finish*(c: Ctx) =
   ## Computes the summaries of the routines until none changes, then checks
@@ -868,6 +894,7 @@ proc finish*(c: Ctx) =
         c.summaries[owner.key] = sm
         changed = true
     if not changed and not c.heapChanged: break
+  c.findNilReturns()
   for (owner, body) in c.bodies:
     if owner.isRoutine:
       c.checkPaths(owner, body)

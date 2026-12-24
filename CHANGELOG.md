@@ -15,6 +15,18 @@ so far.
   scanning (`github/codeql-action/upload-sarif`), on `main` and on pull
   requests from this repository, in a job of its own that alone may write
   security events.
+- NA013 nil-deref follows routines of the project that return nil on a
+  path (`return nil`, a `result` not set on some path, or the result of
+  another such routine): `let n = find(k)` and on to `n.f` with no test is
+  reported, and so is `find(k).f`. A test of the same call
+  (`if find(k) != nil: echo find(k).f`) counts. `result` is followed from
+  the start of its routine: `result.f = 1` before `new(result)` is
+  reported.
+
+### Changed
+
+- NA013: after `x != nil` (the side where it is not nil) `x` is taken to be
+  not nil, where before it kept what it was.
 
 ## [0.2.0] - 2026-12-24
 

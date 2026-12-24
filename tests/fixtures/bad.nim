@@ -303,12 +303,40 @@ proc nilPtr() =
   var p: ptr int
   p[] = 1                                                # expect: NA013
 
+# lookup returns nil when no item has the id: its callers must test
+proc firstOf(xs: seq[Item]): Item =
+  result = lookup(xs, 0)                                 # nil when lookup is
+
+proc fromLookup(xs: seq[Item]) =
+  let it = lookup(xs, 2)
+  echo it.id                                             # expect: NA013
+
+proc fromWrapper(xs: seq[Item]) =
+  var it: Item
+  it = firstOf(xs)
+  it.id = 3                                              # expect: NA013
+
+proc directCall(xs: seq[Item]) =
+  echo lookup(xs, 4).id                                  # expect: NA013
+
+proc directTestedNil(xs: seq[Item]) =
+  if lookup(xs, 5) == nil:
+    echo lookup(xs, 5).id                                # expect: NA013
+
+proc resultNotSet(): Item =
+  result.id = 6                                          # expect: NA013
+
 proc nilDerefs() =
   neverSet()
   testedNil(@[])
   setNil(true)
   lastOf(@[])
   nilPtr()
+  fromLookup(@[])
+  fromWrapper(@[])
+  directCall(@[])
+  directTestedNil(@[])
+  discard resultNotSet()
 
 shell()
 injection()
