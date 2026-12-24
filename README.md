@@ -13,7 +13,7 @@ follows untrusted input through local variables, globals, fields of objects,
 closures, `proc` values, methods, callbacks given to the standard library and
 across the calls of the project's own routines, but it does not look into the
 body of a routine outside the project (see [docs/rules.md](docs/rules.md)), it
-is version 0.1.0, and its path-sensitive engine has three rules so far
+is version 0.2.0, and its path-sensitive engine has three rules so far
 (NA011, a file, stream, process or socket not closed on some path; NA012, one
 used or closed again after a close; NA013, a local `ref` or `ptr` used while
 nil). It is not a style linter.
