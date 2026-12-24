@@ -9,6 +9,12 @@ so far.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+Three rules on a new path-sensitive engine, and input followed through
+callbacks. The ten projects the author runs it on gave the same findings as
+0.1.0: none of the new rules found anything there.
+
 ### Added
 
 - A path-sensitive engine (src/nim_analyzer/paths.nim): the body of each

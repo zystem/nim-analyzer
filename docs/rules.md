@@ -1,6 +1,6 @@
 # Rules (reference)
 
-Every rule of nim-analyzer 0.1.0: what it finds, its default level, what it
+Every rule of nim-analyzer 0.2.0: what it finds, its default level, what it
 does not find, and what to write instead. `nim-analyzer --list-rules` prints
 the same list; a test (`tests/tanalyzer.nim`, suite "docs") fails when a rule
 has no section here.

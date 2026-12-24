@@ -80,5 +80,5 @@ with two owners would remove this single point; it is not planned yet.
 
 ## Status
 
-Maintained; version 0.1.0, no release yet. If the project is abandoned, this
+Maintained; the latest release is 0.2.0 (2026-12-24). If the project is abandoned, this
 file and the README will say so.
