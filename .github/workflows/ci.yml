@@ -57,6 +57,38 @@ jobs:
             build/coverage.json
           retention-days: 14
 
+  # The SARIF of the analyser on its own code goes to code scanning (the
+  # Security tab, and the alerts a pull request adds). A job of its own, so that
+  # only it holds security-events: write, not the job that builds the code of a
+  # pull request. It runs after a failed test job too, when the analyser found
+  # something: that is when the alerts matter. Not on a tag (the release calls
+  # this workflow), and not on a pull request from a fork, whose token cannot
+  # write security events.
+  code-scanning:
+    needs: test
+    if: >-
+      !cancelled() && (github.ref == 'refs/heads/main' ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      # upload-sarif reads the files to compute the fingerprints of the alerts
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-results
+          path: build
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: build/self/self.sarif
+          category: nim-analyzer
+
   dco:
     permissions:
       contents: read

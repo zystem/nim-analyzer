@@ -211,7 +211,9 @@ in the archive and the one in the image had the same SHA-256
   [GOVERNANCE.md](GOVERNANCE.md) (who decides, access, if a maintainer cannot
   go on), [CHANGELOG.md](CHANGELOG.md). CI (`.github/workflows/ci.yml`) runs the tests in the image
   `ghcr.io/zystem/nim:2.4.2-alpine`, checks the JUnit XML with
-  `tools/junit_check.py` of zystem/ci, runs the analyser on its own code, and
+  `tools/junit_check.py` of zystem/ci, runs the analyser on its own code
+  (its SARIF goes to GitHub code scanning, on `main` and on pull requests
+  from this repository), and
   checks `Signed-off-by:` on every commit of a pull request (DCO);
   `.github/workflows/scorecard.yml` runs OpenSSF Scorecard.
   `nimble test` builds the analyser and runs `tests/tanalyzer.nim`,
