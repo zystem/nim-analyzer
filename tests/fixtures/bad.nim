@@ -270,6 +270,46 @@ proc afterClose() =
   closedInLoop(@["a"])
   processTwice()
 
+# --- a local ref or ptr dereferenced while nil (NA013) ------------------------
+
+type Item = ref object
+  id: int
+
+proc lookup(xs: seq[Item]; id: int): Item =
+  for x in xs:
+    if x.id == id: return x
+
+proc neverSet() =
+  var it: Item
+  echo it.id                                             # expect: NA013
+
+proc testedNil(xs: seq[Item]) =
+  let it = lookup(xs, 1)
+  if it == nil:
+    echo "not found"
+  echo it.id                                             # expect: NA013
+
+proc setNil(drop: bool) =
+  var it = Item(id: 1)
+  if drop: it = nil
+  it.id = 2                                              # expect: NA013
+
+proc lastOf(xs: seq[Item]) =
+  var last: Item
+  for x in xs: last = x
+  echo last.id                                           # expect: NA013
+
+proc nilPtr() =
+  var p: ptr int
+  p[] = 1                                                # expect: NA013
+
+proc nilDerefs() =
+  neverSet()
+  testedNil(@[])
+  setNil(true)
+  lastOf(@[])
+  nilPtr()
+
 shell()
 injection()
 paths()
@@ -280,4 +320,5 @@ valuesMethods()
 callbacksOutside()
 leaks()
 afterClose()
+nilDerefs()
 echo weak("x")

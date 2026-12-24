@@ -17,6 +17,11 @@
 ## path closed it (`f.close(); f.readLine()`), or closed twice when a second
 ## close is not harmless (a File: `fclose` of a freed FILE; a Process: its
 ## handles, which may by then be numbers of other files).
+##
+## The third is NA013: a local `ref` or `ptr` dereferenced on a path where it
+## is surely nil: declared without a value, assigned `nil`, or on the side of
+## a test where it is nil (`if x == nil: echo "none"` and on to `x.f`). A
+## value from a call or a parameter may be nil or not and is not reported.
 
 import std/[sets, tables]
 import compiler/[ast, astalgo, lineinfos]
@@ -26,6 +31,8 @@ type
     ## stClosed: not open (never opened, or the open failed); stOpen;
     ## stUnknown: passed on, or opened in a way whose result is not followed;
     ## stShut + k: closed by the close at site k (Walker.closes)
+    ## for a ref or ptr: nvSet, not nil; nvNil - k: nil since site k
+    ## (Walker.nils); stUnknown: may be either
 
   State = seq[St]  ## by the number of the resource; a missing one is stClosed
   Paths = seq[State]
@@ -42,6 +49,7 @@ type
     opened: TLineInfo
     what: string
     kind: string    ## the name of its type: "File", "FileStream", ...
+    isRef: bool     ## a ref or a ptr followed for nil, not a resource
 
   Walker = object
     owner: PSym
@@ -53,6 +61,9 @@ type
     closes: seq[TLineInfo]       ## the sites of `close`, by number
     closeAt: Table[string, int]  ## a site's place, by its line and column
     misuses: Table[string, Misuse]
+    nils: seq[(TLineInfo, string)]  ## where a ref became nil, and how
+    nilAt: Table[string, int]
+    derefs: Table[string, NilDeref]
     tooMany: bool
 
   Leak* = object
@@ -69,15 +80,26 @@ type
     closed*: TLineInfo  ## the close a path reached it from (the first line)
     again*: bool        ## a second close, not a use
 
+  NilDeref* = object
+    at*: TLineInfo      ## the dereference
+    name*: string       ## the variable
+    since*: TLineInfo   ## where a path made it nil (the first line)
+    why*: string        ## "declared without a value", "assigned nil", ...
+
   Found* = object
     leaks*: seq[Leak]
     misuses*: seq[Misuse]
+    nilDerefs*: seq[NilDeref]
 
 const
   stClosed = 0'i32
   stOpen = 1'i32
   stUnknown = 2'i32
   stShut = 3'i32
+  nvSet = -1'i32
+  nvNil = -2'i32
+  # routines of `system` that return a new, not nil, ref or ptr
+  allocators = ["new", "create", "createU", "createShared", "createSharedU"]
   maxPaths = 512
   # a second close of these is not harmless (see the top)
   closeOnce = ["File", "Process"]
@@ -124,6 +146,10 @@ proc resourceName(t: PType): string =
       return ""
 
 proc isResourceType(t: PType): bool = resourceName(t) != ""
+
+proc isRefType(t: PType): bool =
+  t != nil and t.skipTypes(abstractInst).kind in {tyRef, tyPtr} and
+    not isResourceType(t)
 
 proc isOpener(s: PSym): bool =
   if s == nil or s.typ == nil or not isResourceType(s.typ.returnType): return false
@@ -207,6 +233,8 @@ proc tracked(w: Walker; n: PNode): PSym =
 proc eligible(w: Walker; s: PSym): bool =
   s.kind in {skVar, skLet} and sfGlobal notin s.flags and s.owner == w.owner
 
+proc isRef(w: Walker; s: PSym): bool = s != nil and w.res[s.key].isRef
+
 proc escape(w: Walker; ps: Paths; s: PSym): Paths =
   if s == nil or s.key notin w.res: ps else: ps.put(w.res[s.key].idx, stUnknown)
 
@@ -226,6 +254,10 @@ proc register(w: var Walker; s: PSym; at: PNode; what: PSym) =
                        what: moduleOf(what) & "." & what.name.s,
                        kind: resourceName(s.typ))
 
+proc registerRef(w: var Walker; s: PSym) =
+  if s.key notin w.res:
+    w.res[s.key] = Res(idx: w.res.len, sym: s, opened: s.info, isRef: true)
+
 proc site(i: TLineInfo): string =
   $i.fileIndex.int & ":" & $i.line & ":" & $i.col
 
@@ -235,6 +267,28 @@ proc closeSite(w: var Walker; at: TLineInfo): St =
     w.closeAt[k] = w.closes.len
     w.closes.add at
   stShut + w.closeAt[k].St
+
+proc nilSite(w: var Walker; at: TLineInfo; why: string): St =
+  let k = site(at)
+  if k notin w.nilAt:
+    w.nilAt[k] = w.nils.len
+    w.nils.add (at, why)
+  nvNil - w.nilAt[k].St
+
+proc deref(w: var Walker; ps: Paths; r: PSym; at: TLineInfo): Paths =
+  ## `r` is dereferenced at `at`: a finding when a path has it nil. After
+  ## it, it is not nil on every path that goes on.
+  let i = w.idx(r)
+  var first = -1
+  for s in ps:
+    let st = s.get(i)
+    if st <= nvNil:
+      let k = (nvNil - st).int
+      if first < 0 or w.nils[k][0].line < w.nils[first][0].line: first = k
+  if first >= 0 and site(at) notin w.derefs:
+    w.derefs[site(at)] = NilDeref(at: at, name: r.name.s, since: w.nils[first][0],
+                                  why: w.nils[first][1])
+  ps.put(i, nvSet)
 
 proc misuse(w: var Walker; ps: Paths; r: PSym; at: TLineInfo; what: string;
             again: bool) =
@@ -282,6 +336,9 @@ proc call(w: var Walker; n: PNode; ps: Paths): Paths =
         w.misuse(result, r, n[0].info, "", again = true)
       return result.put(w.idx(r), w.closeSite(n[0].info))
   let m = moduleOf(s)
+  if m == "system" and s.name.s == "new" and n.len == 2:
+    let r = w.tracked(n[1])
+    if r != nil and w.isRef(r): return result.put(w.idx(r), nvSet)
   # a routine of the modules of resources uses them, unless it wraps one into
   # a new resource (newFileStream(f) closes f when the stream is closed)
   let looks = m in resourceModules and not isResourceType(s.typ.returnType) or
@@ -289,16 +346,29 @@ proc call(w: var Walker; n: PNode; ps: Paths): Paths =
               m == "dollars"
   for i in 1 ..< n.len:
     let r = w.tracked(n[i])
-    if r != nil:
+    if r != nil and w.isRef(r):
+      # passed by value it stays what it was; by `var` or `addr` it may change
+      if n[i].kind in {nkHiddenAddr, nkAddr}: result = w.escape(result, r)
+      elif n[i].kind == nkHiddenDeref: result = w.deref(result, r, n[i].info)
+    elif r != nil:
       if m in resourceModules and looks:
         w.misuse(result, r, n[0].info, m & "." & s.name.s, again = false)
       if not looks: result = w.escape(result, r)
     else:
       result = w.exec(n[i], result)
-  if sfNoReturn in s.flags: return @[]
+  # failedAssertImpl (a failed `assert`, `doAssert`) raises, but is not
+  # marked noreturn
+  if sfNoReturn in s.flags or m == "assertions" and s.name.s == "failedAssertImpl":
+    return @[]
 
 proc cond(w: var Walker; n: PNode; ps: Paths): (Paths, Paths) =
   ## The paths on which `n` is true, and those on which it is false.
+  if n.kind in {nkStmtListExpr, nkPar} and n.len > 0:
+    # a template (`x != nil` is `not (x == nil)`) or parentheses: the
+    # statements before the value run, then the value is the test
+    var ps = ps
+    for i in 0 ..< n.len - 1: ps = w.exec(n[i], ps)
+    return w.cond(n[^1], ps)
   var v: bool
   if boolConst(n, v):
     return if v: (ps, @[]) else: (@[], ps)
@@ -328,10 +398,25 @@ proc cond(w: var Walker; n: PNode; ps: Paths): (Paths, Paths) =
     elif s.name.s == "==" and n.len == 3:
       if strip(n[2]).kind == nkNilLit: r = w.tracked(n[1])
       elif strip(n[1]).kind == nkNilLit: r = w.tracked(n[2])
+    if r != nil and w.isRef(r):
+      # nil on one side, not nil on the other; a path that cannot take a
+      # side is dropped from it
+      let i = w.idx(r)
+      var t, f: Paths
+      for x in ps:
+        let st = x.get(i)
+        if st != nvSet: t.add @[x].put(i, w.nilSite(n.info, "tested as nil"))[0]
+        if st > nvNil: f.add x
+      return (t, f)
     if r != nil:
       return (ps.put(w.idx(r), stClosed), ps)
   let after = w.exec(n, ps)
   (after, after)
+
+proc isRefTarget(w: Walker; s: PSym): bool =
+  ## A local ref or ptr variable, followed for nil.
+  if s.key in w.res: w.res[s.key].isRef
+  else: w.eligible(s) and isRefType(s.typ)
 
 proc assign(w: var Walker; lhs, rhs: PNode; ps: Paths): Paths =
   let r = strip(rhs)
@@ -351,8 +436,34 @@ proc assign(w: var Walker; lhs, rhs: PNode; ps: Paths): Paths =
       for i in 2 ..< r.len: ps = w.exec(r[i], ps)
       w.register(v.sym, r, s)
       return w.exec(lhs, ps.put(w.idx(v.sym), stUnknown))
-  # `g = f`, `result = f`, `obj.f = f`: the resource is passed on
-  result = if w.tracked(r) != nil: w.escape(ps, w.tracked(r)) else: w.exec(rhs, ps)
+  if target.kind == nkSym and (w.isRefTarget(target.sym)):
+    w.registerRef(target.sym)
+    let i = w.idx(target.sym)
+    let src = w.tracked(r)
+    if src != nil and w.isRef(src):
+      # `x = y`: x is what y is, on each path
+      let j = w.idx(src)
+      var r: Paths
+      for x in ps:
+        var y = x
+        if y.len <= max(i, j): y.setLen(max(i, j) + 1)
+        y[i] = x.get(j)
+        r.add y
+      return r
+    result = w.exec(rhs, ps)
+    let c = callee(r)
+    let v =
+      if r.kind == nkNilLit: w.nilSite(r.info, "assigned nil")
+      elif r.kind == nkObjConstr or c != nil and moduleOf(c) == "system" and
+          c.name.s in allocators: nvSet
+      else: stUnknown
+    return result.put(i, v)
+  # `g = f`, `result = f`, `obj.f = f`: the resource is passed on; a ref
+  # keeps what it is
+  let src = w.tracked(r)
+  result = if src != nil and w.isRef(src): ps
+           elif src != nil: w.escape(ps, src)
+           else: w.exec(rhs, ps)
   # a resource variable that gets another value is no longer followed
   let t = w.tracked(target)
   if t != nil: result = result.put(w.idx(t), stUnknown)
@@ -478,6 +589,13 @@ proc exec(w: var Walker; n: PNode; ps: Paths): Paths =
       if d.kind == nkIdentDefs and d.len >= 3 and d[^1].kind != nkEmpty:
         for i in 0 ..< d.len - 2:
           result = w.assign(d[i], d[^1], result)
+      elif d.kind == nkIdentDefs:
+        # `var x: Node`: nil; `var x {.noinit.}` is a nkPragmaExpr, left out
+        for i in 0 ..< d.len - 2:
+          if d[i].kind == nkSym and w.isRefTarget(d[i].sym):
+            w.registerRef(d[i].sym)
+            result = result.put(w.idx(d[i].sym),
+                                w.nilSite(d[i].info, "declared without a value"))
       elif d.kind == nkVarTuple:
         result = w.exec(d[^1], result)
   of nkDiscardStmt:
@@ -498,12 +616,17 @@ proc exec(w: var Walker; n: PNode; ps: Paths): Paths =
     if b != nil: result = w.escapeIn(result, b)
     if n.len > bodyPos: result = w.escapeIn(result, n[bodyPos])
   of nkSym:
-    result = w.escape(ps, n.sym)  # a value used in a way not followed
+    # a value used in a way not followed; a ref read by value stays as it is
+    result = if n.sym.key in w.res and w.isRef(n.sym): ps else: w.escape(ps, n.sym)
   of nkDotExpr, nkCheckedFieldExpr, nkBracketExpr, nkDerefExpr, nkHiddenDeref:
     # `p.outputStream`, `x[i]`: a part of the value is read
     result = ps
     let r = w.tracked(n[0])
-    if r != nil: w.misuse(result, r, n.info, "", again = false)
+    if r != nil and w.isRef(r):
+      if n.kind in {nkDerefExpr, nkHiddenDeref} or
+          n[0].kind in {nkDerefExpr, nkHiddenDeref}:
+        result = w.deref(result, r, n.info)
+    elif r != nil: w.misuse(result, r, n.info, "", again = false)
     else: result = w.exec(n[0], result)
     for i in 1 ..< n.len: result = w.exec(n[i], result)
   of nkEmpty, nkNone, nkLiterals, nkNilLit, nkType, nkCommentStmt, nkPragma,
@@ -528,3 +651,4 @@ proc check*(owner: PSym; body: PNode; nested: proc (n: PNode): PNode): Found =
         result.leaks.add Leak(opened: r.opened, name: r.sym.name.s, what: r.what,
                               exit: at, atEnd: atEnd)
   for m in w.misuses.values: result.misuses.add m
+  for d in w.derefs.values: result.nilDerefs.add d

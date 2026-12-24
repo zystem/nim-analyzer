@@ -13,9 +13,10 @@ follows untrusted input through local variables, globals, fields of objects,
 closures, `proc` values, methods, callbacks given to the standard library and
 across the calls of the project's own routines, but it does not look into the
 body of a routine outside the project (see [docs/rules.md](docs/rules.md)), it
-is version 0.1.0, and its path-sensitive engine has two rules so far
+is version 0.1.0, and its path-sensitive engine has three rules so far
 (NA011, a file, stream, process or socket not closed on some path; NA012, one
-used or closed again after a close). It is not a style linter.
+used or closed again after a close; NA013, a local `ref` or `ptr` used while
+nil). It is not a style linter.
 
 ## How it works
 
@@ -246,14 +247,21 @@ tests/fixtures/good.nim), the analyser on itself (no finding), line coverage
 94.0 %, and the same ten projects: no NA012 there and no other finding
 changed. Not run: a project known to use a file after closing it.
 
+What was run (2026-12-23, NA013 nil-deref): `nimble test` (12 cases pass;
+five nil dereferences in tests/fixtures/bad.nim, nine locals that are
+tested, set, asserted or set by a closure in tests/fixtures/good.nim), the
+analyser on itself (no finding), line coverage 94.2 %, and the same ten
+projects: no NA013 there and no other finding changed. Not run: a project
+known to dereference nil.
+
 Plan, roughly in order:
 1. Input followed across the project's routines, globals, fields, closures,
    `proc` values, methods and callbacks given to routines outside the project
    (`sequtils.apply(xs, check)`): done, see docs/rules.md.
 2. A path-sensitive engine in the manner of the clang static analyzer. The
    engine and its first rules, resource leaks (NA011: files, streams,
-   processes, sockets) and use after `close` (NA012), are done; next: nil
-   dereference,
+   processes, sockets), use after `close` (NA012) and nil dereference of a
+   local (NA013), are done; next:
    unchecked results of C calls, index out of range, paths that leave by an
    exception.
 3. Branch coverage of Nim code (in the manner of gcov, but on the Nim

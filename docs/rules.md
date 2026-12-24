@@ -245,3 +245,34 @@ its arguments.
   is no longer followed).
 - Instead: close a resource once, after its last use; use `defer:
   f.close()` and no explicit `close`, or open it again before using it.
+
+## NA013 nil-deref
+
+- Level: warning.
+- Finds: a local `ref` or `ptr` variable dereferenced (`x.field`, `x[]`,
+  `x[i]`) on a path where it is surely nil. It is surely nil:
+  - after `var x: T` with no value;
+  - after `x = nil`;
+  - on the side of a test where it is nil: `x == nil`, `x.isNil`, and the
+    other side of `x != nil`, `not x.isNil`, also inside `and` and `or`.
+  Reported at the dereference, with where the path made it nil: `'it' is
+  dereferenced while nil on a path: tested as nil at line 17`.
+- How: on the same paths as NA011 (src/nim_analyzer/paths.nim). A test of
+  `x` keeps apart the paths where it is nil and those where it is not, and
+  drops a path from the side it cannot take. A failed `assert` or
+  `doAssert` ends its path, so `doAssert x != nil` is a test.
+- Not reported:
+  - a value from a call or a parameter, which may be nil or not, until a test
+    says it is nil;
+  - a variable given a value by `new(x)`, an object constructor, `new(T)`,
+    `create(T)`, or a call;
+  - a variable passed by `var` or by `addr`, or named inside a closure (the
+    closure or the routine may set it);
+  - `result`, a global, a field.
+- Does not find: a nil that comes from a call (`find` that returns nil when
+  nothing is found) unless it is tested; a path that leaves by an
+  exception. As with NA011, a path is not checked for whether it can really
+  run: a loop that runs zero times is a path (`var last: T; for x in xs:
+  last = x; last.f` is reported).
+- Instead: give it a value on every path before the use, or return (or
+  raise) on the side of the test where it is nil.

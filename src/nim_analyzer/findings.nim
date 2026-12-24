@@ -6,7 +6,7 @@ type
 
   RuleId* = enum
     NA001, NA002, NA003, NA004, NA005, NA006, NA007, NA008, NA009, NA010,
-    NA011, NA012
+    NA011, NA012, NA013
 
   Rule* = object
     id*: RuleId
@@ -67,6 +67,10 @@ const rules*: array[RuleId, Rule] = [
   Rule(id: NA012, name: "use-after-close", level: lvWarning,
     short: "a resource is used, or a file or process closed again, after a close",
     help: "Close it once, after its last use; to use it again, open it again first."),
+  Rule(id: NA013, name: "nil-deref", level: lvWarning,
+    short: "a local ref or ptr is dereferenced on a path where it is nil",
+    help: "Give it a value on every path before the use, or return (or raise) " &
+      "on the side of the test where it is nil."),
 ]
 
 proc `<`*(a, b: Finding): bool =

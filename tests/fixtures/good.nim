@@ -132,4 +132,62 @@ proc streamTwice(p: string) =
   s.close()
 
 streamNil("a"); stops("a"); loopsUntilEnd("a"); everyBranch("a", 1); wrapped("a")
+type Item = ref object
+  id: int
+
+proc lookup(xs: seq[Item]; id: int): Item =
+  for x in xs:
+    if x.id == id: return x
+
+proc returnsOnNil(xs: seq[Item]) =
+  let it = lookup(xs, 1)
+  if it == nil: return
+  echo it.id
+
+proc raisesOnNil(xs: seq[Item]) =
+  let it = lookup(xs, 1)
+  if it.isNil: raise newException(ValueError, "not found")
+  echo it.id
+
+proc assertsNotNil(given: bool) =
+  var it: Item
+  if given: it = Item(id: 1)
+  doAssert it != nil
+  echo it.id
+
+proc setOnNil(xs: seq[Item]) =
+  var it = lookup(xs, 1)
+  if it.isNil: it = Item()
+  echo it.id
+
+proc setByNew() =
+  var it: Item
+  new(it)
+  it.id = 1
+
+proc setOnEveryBranch(k: int) =
+  var it: Item
+  case k
+  of 0: it = Item()
+  else: it = new(Item)
+  echo it.id
+
+proc testedInLoop(xs: seq[Item]) =
+  var best: Item
+  for x in xs:
+    if best == nil or x.id > best.id: best = x
+  if best != nil: echo best.id
+
+proc setByClosure() =
+  var it: Item
+  proc fill() = it = Item()
+  fill()
+  echo it.id
+
+proc fromParam(it: Item) =
+  if it.isNil: echo "nil"
+  echo "given"
+
 openedAgain("a"); nilAfterClose("a"); openedInLoop(@["a"]); streamTwice("a")
+returnsOnNil(@[]); raisesOnNil(@[]); assertsNotNil(true); setOnNil(@[])
+setByNew(); setOnEveryBranch(0); testedInLoop(@[]); setByClosure(); fromParam(nil)
