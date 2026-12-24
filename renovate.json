@@ -1,37 +1,27 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates of nim-analyzer (CONTRIBUTING.md, \"Dependencies\"). Renovate replaces Dependabot, which does not read nimble. Nothing is merged by the bot: CI checks each pull request and a maintainer merges it.",
+  "description": "Dependency updates of nim-analyzer (CONTRIBUTING.md, \"Dependencies\"), by the self-hosted Renovate with the shared Nim preset. Nothing is merged by the bot: CI checks each pull request and a maintainer merges it.",
   "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
+    "config:best-practices",
+    "github>zystem/renovatebot:nim"
   ],
   "timezone": "UTC",
   "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 5,
   "commitMessagePrefix": "ci:",
   "dependencyDashboard": false,
   "automerge": false,
   "osvVulnerabilityAlerts": true,
-  "customManagers": [
-    {
-      "description": "The test dependency checksums in nim_analyzer.nimble (Renovate has no manager for nimble). db_connector, the other test dependency, has no tags upstream, so nothing can be watched for it.",
-      "customType": "regex",
-      "managerFilePatterns": ["/(^|/)nim_analyzer\\.nimble$/"],
-      "matchStrings": ["\"checksums >= (?<currentValue>[0-9][0-9.]*)\""],
-      "depNameTemplate": "nim-lang/checksums",
-      "datasourceTemplate": "github-tags",
-      "extractVersionTemplate": "^v(?<version>.*)$"
-    }
-  ],
   "packageRules": [
     {
-      "description": "The Nim image of CI (the container of ci.yml): only patches of 2.4. The analyser links the compiler of its toolchain, so a new minor version is moved to by a maintainer, with the code.",
+      "description": "The Nim image of CI and of the Dockerfile (ghcr.io/zystem/nim): only patches of 2.4. The analyser links the compiler of its toolchain, so a new minor version is moved to by a maintainer, with the code. The preset follows nim-version and ARG NIM_VERSION, which this repository does not use.",
       "matchDatasources": ["docker"],
       "matchDepNames": ["ghcr.io/zystem/nim"],
       "allowedVersions": "/^2\\.4\\./",
       "groupName": "Nim"
     },
     {
-      "description": "The reusable workflows and tools of zystem/ci move together (one hash in ci.yml and scorecard.yml).",
+      "description": "The reusable workflows and tools of zystem/ci move together (one hash in ci.yml, release.yml and scorecard.yml).",
       "matchDepNames": ["zystem/ci"],
       "groupName": "zystem/ci"
     }
