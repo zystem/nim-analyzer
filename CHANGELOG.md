@@ -9,6 +9,13 @@ so far.
 
 ## [Unreleased]
 
+### Added
+
+- CI uploads the SARIF of the analyser on its own code to GitHub code
+  scanning (`github/codeql-action/upload-sarif`), on `main` and on pull
+  requests from this repository, in a job of its own that alone may write
+  security events.
+
 ## [0.2.0] - 2026-12-24
 
 Three rules on a new path-sensitive engine, and input followed through

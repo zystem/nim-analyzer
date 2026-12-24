@@ -15,6 +15,11 @@ permissions:
 
 jobs:
   test:
+    # ci.yml has a job that uploads SARIF to code scanning; it is skipped on a
+    # tag, but a called workflow may not ask for more than its caller grants.
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/ci.yml
 
   build:
