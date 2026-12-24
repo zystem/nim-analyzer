@@ -16,7 +16,8 @@ body of a routine outside the project (see [docs/rules.md](docs/rules.md)), it
 is version 0.2.0, and its path-sensitive engine has three rules so far
 (NA011, a file, stream, process or socket not closed on some path; NA012, one
 used or closed again after a close; NA013, a local `ref` or `ptr` used while
-nil). It is not a style linter.
+nil, also when it comes from a routine of the project that can return nil).
+It is not a style linter.
 
 ## How it works
 
@@ -255,6 +256,22 @@ tested, set, asserted or set by a closure in tests/fixtures/good.nim), the
 analyser on itself (no finding), line coverage 94.2 %, and the same ten
 projects: no NA013 there and no other finding changed. Not run: a project
 known to dereference nil.
+
+What was run (2026-12-24, NA013 on routines that return nil): `nimble test`
+(12 cases pass; five more nil dereferences in tests/fixtures/bad.nim: a
+local from a routine that returns nil, one through a wrapper, a call
+dereferenced with no test and on the side of a test that found it nil,
+`result` before it is set; callers that test the result, the same call
+twice, or assert it, and routines that never return nil in
+tests/fixtures/good.nim), the analyser on itself (no finding, after one
+place in paths.nim that NA013 reported was written so that the test and the
+use are of the same value), line coverage 94.5 %, and the same ten
+projects: 8 routines there return nil (in nim-kubeclient, nimgrpc,
+k8s-image-availability-exporter and kubik), every use of them is tested, and
+no finding changed. A first version reported two places in nim-kubeclient
+that test a call and then use the same call again
+(`item.get("name") != nil and item.get("name").kind == ...`); a test of the
+same call now counts.
 
 Plan, roughly in order:
 1. Input followed across the project's routines, globals, fields, closures,

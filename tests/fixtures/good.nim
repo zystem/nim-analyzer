@@ -188,6 +188,38 @@ proc fromParam(it: Item) =
   if it.isNil: echo "nil"
   echo "given"
 
+# lookup returns nil when no item has the id; these callers test it
+proc testedResult(xs: seq[Item]) =
+  let it = lookup(xs, 2)
+  if it != nil: echo it.id
+
+proc testedCallTwice(xs: seq[Item]) =
+  if lookup(xs, 3) != nil and lookup(xs, 3).id > 0:
+    echo lookup(xs, 3).id
+  if not lookup(xs, 4).isNil: echo lookup(xs, 4).id
+
+proc assertedResult(xs: seq[Item]) =
+  let it = lookup(xs, 5)
+  doAssert it != nil
+  echo it.id
+
+proc orRaise(xs: seq[Item]; id: int): Item =
+  result = lookup(xs, id)
+  if result == nil: raise newException(KeyError, "no item " & $id)
+
+proc made(): Item =
+  new(result)
+  result.id = 6
+
+proc built(): Item = Item(id: 7)
+
+proc neverNil(xs: seq[Item]) =
+  echo orRaise(xs, 8).id
+  echo made().id
+  let b = built()
+  echo b.id
+
+testedResult(@[]); testedCallTwice(@[]); assertedResult(@[]); neverNil(@[])
 openedAgain("a"); nilAfterClose("a"); openedInLoop(@["a"]); streamTwice("a")
 returnsOnNil(@[]); raisesOnNil(@[]); assertsNotNil(true); setOnNil(@[])
 setByNew(); setOnEveryBranch(0); testedInLoop(@[]); setByClosure(); fromParam(nil)

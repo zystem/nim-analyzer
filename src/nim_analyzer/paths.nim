@@ -20,8 +20,15 @@
 ##
 ## The third is NA013: a local `ref` or `ptr` dereferenced on a path where it
 ## is surely nil: declared without a value, assigned `nil`, or on the side of
-## a test where it is nil (`if x == nil: echo "none"` and on to `x.f`). A
-## value from a call or a parameter may be nil or not and is not reported.
+## a test where it is nil (`if x == nil: echo "none"` and on to `x.f`), or
+## the result of a routine of the project that returns nil on a path of its
+## own (`let n = find(k)` and on to `n.f` with no test). A parameter, and a
+## value from any other call, may be nil or not and is not reported.
+##
+## Whether a routine returns nil is found by the same walk: its `result` is
+## followed like a local ref, nil until it is set; a path that leaves the
+## routine with it nil makes the routine one that returns nil
+## (`Found.returnsNil`). The caller passes these in as `nilFrom`.
 
 import std/[sets, tables]
 import compiler/[ast, astalgo, lineinfos]
@@ -65,6 +72,9 @@ type
     nilAt: Table[string, int]
     derefs: Table[string, NilDeref]
     tooMany: bool
+    nilFrom: proc (s: PSym): int  ## > 0: `s` returns nil, at that line
+    callAt: Table[string, int]    ## a call tested for nil (`find(k) != nil`),
+                                  ## by its text: its key in `res`
 
   Leak* = object
     opened*: TLineInfo  ## where the resource was opened
@@ -85,11 +95,16 @@ type
     name*: string       ## the variable
     since*: TLineInfo   ## where a path made it nil (the first line)
     why*: string        ## "declared without a value", "assigned nil", ...
+    call*: string       ## not "": the result of this routine, dereferenced
+                        ## with no variable (`find(k).f`); `since` is the line
+                        ## where it returns nil, or with `why` the test that
+                        ## found it nil
 
   Found* = object
     leaks*: seq[Leak]
     misuses*: seq[Misuse]
     nilDerefs*: seq[NilDeref]
+    returnsNil*: int    ## > 0: a path returns nil; the line it became nil at
 
 const
   stClosed = 0'i32
@@ -275,6 +290,34 @@ proc nilSite(w: var Walker; at: TLineInfo; why: string): St =
     w.nils.add (at, why)
   nvNil - w.nilAt[k].St
 
+proc callText(n: PNode): string =
+  ## A call or one of its arguments as text, when it is made of names,
+  ## literals and fields only; "" otherwise. `get(item, "name")` twice is the
+  ## same text, and is taken to give the same value both times.
+  let n = strip(n)
+  case n.kind
+  of nkSym: "s" & $n.sym.key
+  of nkCharLit..nkUInt64Lit: "i" & $n.intVal
+  of nkStrLit..nkTripleStrLit: "t" & $n.strVal.len & ":" & n.strVal
+  of nkNilLit: "nil"
+  of nkDotExpr, nkHiddenDeref, nkDerefExpr, nkCheckedFieldExpr, nkCallKinds:
+    if n.kind in nkCallKinds and callee(n) == nil: return ""
+    var r = "(" & $n.kind.int
+    for i in 0 ..< n.len:
+      let x = callText(n[i])
+      if x == "": return ""
+      r.add " " & x
+    r & ")"
+  else: ""
+
+proc nilCall(w: Walker; n: PNode): (PSym, int) =
+  ## A call of a routine that returns nil, and the line it does at.
+  let c = callee(strip(n))
+  if c != nil:
+    let line = w.nilFrom(c)
+    if line > 0: return (c, line)
+  (nil, 0)
+
 proc deref(w: var Walker; ps: Paths; r: PSym; at: TLineInfo): Paths =
   ## `r` is dereferenced at `at`: a finding when a path has it nil. After
   ## it, it is not nil on every path that goes on.
@@ -398,15 +441,27 @@ proc cond(w: var Walker; n: PNode; ps: Paths): (Paths, Paths) =
     elif s.name.s == "==" and n.len == 3:
       if strip(n[2]).kind == nkNilLit: r = w.tracked(n[1])
       elif strip(n[1]).kind == nkNilLit: r = w.tracked(n[2])
-    if r != nil and w.isRef(r):
+    var i = -1
+    if r != nil and w.isRef(r): i = w.idx(r)
+    elif r == nil:
+      # `find(k) == nil`: the call is followed by its text, as a ref
+      let x = if s.name.s == "isNil": n[1]
+              elif strip(n[2]).kind == nkNilLit: n[1] else: n[2]
+      let (c, _) = w.nilCall(x)
+      let t = if c != nil: callText(x) else: ""
+      if t != "":
+        if t notin w.callAt:
+          w.callAt[t] = -1 - w.callAt.len
+          w.res[w.callAt[t]] = Res(idx: w.res.len, sym: c, opened: x.info, isRef: true)
+        i = w.res[w.callAt[t]].idx
+    if i >= 0:
       # nil on one side, not nil on the other; a path that cannot take a
       # side is dropped from it
-      let i = w.idx(r)
       var t, f: Paths
       for x in ps:
         let st = x.get(i)
         if st != nvSet: t.add @[x].put(i, w.nilSite(n.info, "tested as nil"))[0]
-        if st > nvNil: f.add x
+        if st > nvNil: f.add @[x].put(i, nvSet)[0]
       return (t, f)
     if r != nil:
       return (ps.put(w.idx(r), stClosed), ps)
@@ -451,11 +506,16 @@ proc assign(w: var Walker; lhs, rhs: PNode; ps: Paths): Paths =
         r.add y
       return r
     result = w.exec(rhs, ps)
-    let c = callee(r)
+    let (c, line) = w.nilCall(r)
+    if c != nil:
+      # nil on one path, not nil on the other
+      let nv = w.nilSite(r.info, "the result of " & c.name.s &
+                         ", which can return nil (line " & $line & "),")
+      return union(result.put(i, nv), result.put(i, nvSet))
     let v =
       if r.kind == nkNilLit: w.nilSite(r.info, "assigned nil")
-      elif r.kind == nkObjConstr or c != nil and moduleOf(c) == "system" and
-          c.name.s in allocators: nvSet
+      elif r.kind == nkObjConstr or s != nil and moduleOf(s) == "system" and
+          s.name.s in allocators: nvSet
       else: stUnknown
     return result.put(i, v)
   # `g = f`, `result = f`, `obj.f = f`: the resource is passed on; a ref
@@ -627,7 +687,32 @@ proc exec(w: var Walker; n: PNode; ps: Paths): Paths =
           n[0].kind in {nkDerefExpr, nkHiddenDeref}:
         result = w.deref(result, r, n.info)
     elif r != nil: w.misuse(result, r, n.info, "", again = false)
-    else: result = w.exec(n[0], result)
+    else:
+      result = w.exec(n[0], result)
+      # `find(k).f`, `find(k)[]`: the result of a routine that returns nil,
+      # dereferenced (the `.f` holds a nkHiddenDeref, which comes here too)
+      let (c, line) = if n.kind in {nkDerefExpr, nkHiddenDeref}: w.nilCall(n[0])
+                      else: (nil, 0)
+      var tested = false
+      var nilTest = -1  # a test that found this call nil, on a path
+      if line > 0:
+        # not reported when every path has tested the same call as not nil
+        let t = callText(n[0])
+        if t != "" and t in w.callAt:
+          let i = w.res[w.callAt[t]].idx
+          tested = true
+          for x in result:
+            let st = x.get(i)
+            if st != nvSet: tested = false
+            if st <= nvNil: nilTest = (nvNil - st).int
+      if line > 0 and not tested and result.len > 0 and site(n.info) notin w.derefs:
+        var since = c.info
+        since.line = line.uint16
+        var d = NilDeref(at: n.info, name: c.name.s, since: since, call: c.name.s)
+        if nilTest >= 0:
+          d.since = w.nils[nilTest][0]
+          d.why = w.nils[nilTest][1]
+        w.derefs[site(n.info)] = d
     for i in 1 ..< n.len: result = w.exec(n[i], result)
   of nkEmpty, nkNone, nkLiterals, nkNilLit, nkType, nkCommentStmt, nkPragma,
      nkTypeSection, nkConstSection, nkMacroDef, nkTemplateDef, nkMixinStmt,
@@ -637,13 +722,33 @@ proc exec(w: var Walker; n: PNode; ps: Paths): Paths =
     result = ps
     for i in 0 ..< n.safeLen: result = w.exec(n[i], result)
 
-proc check*(owner: PSym; body: PNode; nested: proc (n: PNode): PNode): Found =
-  ## The resources of `owner` that a path leaves without closing, and those
-  ## a path uses or closes again after closing them.
-  var w = Walker(owner: owner, nested: nested)
-  let outs = w.exec(body, @[newSeq[St]()])
+proc resultOf(s: PSym): PSym =
+  if s.ast != nil and s.ast.len > resultPos and s.ast[resultPos].kind == nkSym:
+    s.ast[resultPos].sym
+  else: nil
+
+proc check*(owner: PSym; body: PNode; nested: proc (n: PNode): PNode;
+            nilFrom: proc (s: PSym): int): Found =
+  ## The resources of `owner` that a path leaves without closing, those a
+  ## path uses or closes again after closing them, the refs it dereferences
+  ## while nil, and whether it returns nil.
+  var w = Walker(owner: owner, nested: nested, nilFrom: nilFrom)
+  var start = newSeq[St]()
+  let res = if owner.kind in {skProc, skFunc, skConverter}: resultOf(owner) else: nil
+  if res != nil and isRefType(res.typ):
+    # the result is nil until it is set
+    w.registerRef(res)
+    start = @[start].put(w.idx(res), w.nilSite(owner.info, "the result, not set yet,"))[0]
+  let outs = w.exec(body, @[start])
   for s in outs: w.exits.add (s, owner.info, true)
   if w.tooMany: return  # too many paths: the routine is not checked
+  if res != nil and res.key in w.res:
+    let i = w.idx(res)
+    for (s, _, _) in w.exits:
+      let st = s.get(i)
+      if st <= nvNil:
+        let line = w.nils[(nvNil - st).int][0].line.int
+        if result.returnsNil == 0 or line < result.returnsNil: result.returnsNil = line
   var seen: HashSet[int]
   for (s, at, atEnd) in w.exits:
     for r in w.res.values:

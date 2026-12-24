@@ -254,25 +254,49 @@ its arguments.
   - after `var x: T` with no value;
   - after `x = nil`;
   - on the side of a test where it is nil: `x == nil`, `x.isNil`, and the
-    other side of `x != nil`, `not x.isNil`, also inside `and` and `or`.
+    other side of `x != nil`, `not x.isNil`, also inside `and` and `or`;
+  - after `x = find(k)` (or `let x = find(k)`), on one of two paths, when
+    `find` is a routine of the project that returns nil on a path of its
+    own: `return nil`, a `result` it never sets on some path (a loop that
+    finds nothing and falls off the end), or the result of another such
+    routine.
+
+  The result of such a routine dereferenced with no variable is reported
+  too: `find(k).f` with no test, or `find(k).f` on the side of
+  `find(k) == nil`. A test of the same call, with the same arguments (names,
+  literals and fields only), counts: `if find(k) != nil: echo find(k).f` is
+  not reported. `result` itself is followed from the start of its routine,
+  so `result.f = 1` before `new(result)` is reported.
+
   Reported at the dereference, with where the path made it nil: `'it' is
-  dereferenced while nil on a path: tested as nil at line 17`.
+  dereferenced while nil on a path: tested as nil at line 17`; `'it' is
+  dereferenced while nil on a path: the result of lookup, which can return
+  nil (line 9), at line 21`; `the result of lookup is dereferenced with no
+  test, and lookup can return nil (line 9)`.
 - How: on the same paths as NA011 (src/nim_analyzer/paths.nim). A test of
   `x` keeps apart the paths where it is nil and those where it is not, and
   drops a path from the side it cannot take. A failed `assert` or
-  `doAssert` ends its path, so `doAssert x != nil` is a test.
+  `doAssert` ends its path, so `doAssert x != nil` is a test. Which routines
+  return nil is found by the same walk, before the checks: a path that
+  leaves the routine with `result` nil marks it, with the line where it
+  became nil; this is done again until no routine is added
+  (src/nim_analyzer/checks.nim, `findNilReturns`).
 - Not reported:
-  - a value from a call or a parameter, which may be nil or not, until a test
-    says it is nil;
+  - a parameter, and a value from a routine outside the project, a method,
+    a `proc` value, or a routine of the project that never returns nil:
+    they may be nil or not, until a test says it is nil;
   - a variable given a value by `new(x)`, an object constructor, `new(T)`,
-    `create(T)`, or a call;
+    `create(T)`;
   - a variable passed by `var` or by `addr`, or named inside a closure (the
     closure or the routine may set it);
-  - `result`, a global, a field.
-- Does not find: a nil that comes from a call (`find` that returns nil when
-  nothing is found) unless it is tested; a path that leaves by an
-  exception. As with NA011, a path is not checked for whether it can really
-  run: a loop that runs zero times is a path (`var last: T; for x in xs:
-  last = x; last.f` is reported).
+  - a global, a field.
+- Does not find: a nil from a routine outside the project (`getOrDefault`
+  of a table of refs, for example), unless it is tested; a path that leaves
+  by an exception. How two values are related is not followed: after
+  `let n = if x != nil: 1 else: 0`, `if n > 0: x.f` is reported, since the
+  path where `x` is nil goes on to `x.f`; test `x` itself there. As with
+  NA011, a path is not checked for whether it can really run: a loop that
+  runs zero times is a path (`var last: T; for x in xs: last = x; last.f` is
+  reported).
 - Instead: give it a value on every path before the use, or return (or
   raise) on the side of the test where it is nil.
