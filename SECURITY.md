@@ -106,8 +106,8 @@ secret scanning and push protection are on.
 The analyser depends only on the Nim compiler and its standard library; the
 tests also use `db_connector` and `checksums`. The CI runs in an image pinned
 by digest and uses GitHub Actions pinned by commit hash; Renovate proposes
-new versions of the Actions, the CI image and the tagged test dependency
-every week (`renovate.json`).
+new versions of the Actions and the CI image every week (`renovate.json`).
+The test dependencies are minimums, checked by hand.
 
 - **A known vulnerability in a dependency** (the Nim toolchain, a test
   dependency, an Action, the CI image), found by a report, Renovate, the
