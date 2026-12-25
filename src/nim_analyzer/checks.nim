@@ -738,6 +738,58 @@ proc isEmptyBody(n: PNode): bool =
     true
   else: false
 
+const
+  # routines that report a failure only by their result (NA014); the posix
+  # names also count when the project imports them from C itself
+  privilegeDrops = ["setuid", "setgid", "seteuid", "setegid", "setreuid",
+                    "setregid", "setresuid", "setresgid", "setgroups",
+                    "initgroups"]
+  dirChanges = ["chdir", "fchdir", "chroot"]
+  durable = ["fsync", "fdatasync", "ftruncate", "dup2", "mlock", "mlockall"]
+  posixIo = ["write", "read", "pwrite", "pread", "send", "recv", "sendto",
+             "recvfrom"]
+  fileIo = ["writeBuffer", "readBuffer", "writeBytes", "writeChars",
+            "readBytes", "readChars"]
+
+proc uncheckedWhy(s: PSym): string =
+  ## What is lost when the result of `s` is discarded; "" when nothing is.
+  let m = moduleOf(s)
+  let name = s.name.s
+  let c = m == "posix" or sfImportc in s.flags
+  if c and name in privilegeDrops:
+    "if it fails, the program goes on with the privileges it had"
+  elif c and name in dirChanges:
+    "if it fails, the program goes on in the folder it was in"
+  elif c and name in durable:
+    "a failure is not seen"
+  elif m == "posix" and name in posixIo or m == "syncio" and name in fileIo:
+    "a failure, or a short " & (if "read" in name or "recv" in name: "read" else: "write") &
+      ", is not seen"
+  elif m == "net" and name == "trySend":
+    "a failed send is not seen"
+  elif m == "net" and name in ["send", "recv"] and s.typ != nil and s.typ.len > 2 and
+      s.typ[2] != nil and s.typ[2].skipTypes(abstractInst).kind == tyPointer:
+    "a failure, or a short " & (if name == "recv": "read" else: "write") & ", is not seen"
+  else: ""
+
+proc checkDiscard(c: Ctx; n: PNode; at: TLineInfo) =
+  ## `discard posix.setuid(uid)`: NA014.
+  if n.kind != nkDiscardStmt or n.len == 0: return
+  let call = skipConv(n[0])
+  let s = callee(call)
+  if s == nil: return
+  if moduleOf(s) == "posix" and s.name.s == "write" and call.len > 1:
+    # text for a person on standard output or error: a failure there is
+    # left alone on purpose (a signal handler before exit, for example)
+    let fd = skipConv(call[1])
+    if fd.kind in {nkCharLit..nkUInt64Lit} and fd.intVal in [1'i64, 2]: return
+  let why = uncheckedWhy(s)
+  if why != "":
+    # at the name of the routine when it is in the project's text
+    let where = if c.inProject(call[0].info): call[0].info else: at
+    c.report(NA014, where, "the result of " & moduleOf(s) & "." & s.name.s &
+             " is discarded: " & why)
+
 proc checkExcept(c: Ctx; n: PNode; at: TLineInfo) =
   if n.kind != nkExceptBranch or n.len == 0: return
   if isEmptyBody(n[^1]):
@@ -769,6 +821,8 @@ proc visit(c: Ctx; f: Flow; n: PNode; anchor: TLineInfo; sm: var Summary;
       c.checkWeak(n, at)
   elif n.kind == nkExceptBranch:
     if report: c.checkExcept(n, at)
+  elif n.kind == nkDiscardStmt:
+    if report: c.checkDiscard(n, at)
   elif n.kind in {nkConv, nkHiddenStdConv, nkHiddenSubConv}:
     c.checkSql(f, n, at, sm, report)
   for i in 0 ..< n.safeLen:

@@ -1,6 +1,7 @@
 # Nothing here may give a finding.
 import std/[os, osproc, streams, strutils, sysrand]
 import db_connector/db_sqlite
+from std/posix import nil
 
 proc run() =
   let user = paramStr(1)
@@ -219,6 +220,15 @@ proc neverNil(xs: seq[Item]) =
   let b = built()
   echo b.id
 
+# results that report a failure: tested, or left alone where nothing is lost
+proc checkedCalls(uid: posix.Uid; fd: cint; data: string) =
+  if posix.setuid(uid) != 0: quit "cannot drop privileges"
+  if posix.write(fd, data.cstring, data.len) != data.len: quit "short write"
+  if posix.fsync(fd) != 0: quit "fsync failed"
+  discard posix.close(fd)                     # close is left out
+  discard posix.write(2, "bye\n".cstring, 4)  # standard error
+
+checkedCalls(0, 1, "")
 testedResult(@[]); testedCallTwice(@[]); assertedResult(@[]); neverNil(@[])
 openedAgain("a"); nilAfterClose("a"); openedInLoop(@["a"]); streamTwice("a")
 returnsOnNil(@[]); raisesOnNil(@[]); assertsNotNil(true); setOnNil(@[])

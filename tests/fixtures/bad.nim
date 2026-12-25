@@ -2,6 +2,7 @@
 import std/[os, osproc, random, sequtils, streams, strutils]
 import checksums/md5
 import db_connector/db_sqlite
+from std/posix import nil
 
 proc shell() =
   discard execShellCmd("ls -l")                         # expect: NA001
@@ -347,6 +348,23 @@ globalsFields()
 valuesMethods()
 callbacksOutside()
 leaks()
+# --- a result that reports a failure, discarded (NA014) -----------------------
+
+proc setgroups(size: csize_t; list: pointer): cint {.importc, header: "<grp.h>".}
+
+proc dropPrivileges(uid: posix.Uid; gid: posix.Gid) =
+  discard setgroups(0, nil)                              # expect: NA014
+  discard posix.setgid(gid)                              # expect: NA014
+  discard posix.setuid(uid)                              # expect: NA014
+  discard posix.chdir("/")                               # expect: NA014
+
+proc saveAll(fd: cint; data: string; f: File) =
+  discard posix.write(fd, data.cstring, data.len)        # expect: NA014
+  discard posix.fsync(fd)                                # expect: NA014
+  discard f.writeBuffer(data.cstring, data.len)          # expect: NA014
+
 afterClose()
 nilDerefs()
+dropPrivileges(0, 0)
+saveAll(1, "", stdout)
 echo weak("x")
