@@ -5,7 +5,8 @@
 
 A static analyser for Nim that finds security faults (command and SQL
 injection, untrusted paths, secrets compared with `==`, swallowed exceptions,
-weak hashes) in the code as the compiler sees it after the semantic check.
+weak hashes, unchecked results of privilege drops, `fsync` and short writes)
+in the code as the compiler sees it after the semantic check.
 
 **Use it** to check your Nim code in CI and get SARIF for GitHub code scanning
 and JUnit XML for a pipeline. **Do not use it** as proof that code is safe: it
@@ -273,6 +274,16 @@ that test a call and then use the same call again
 (`item.get("name") != nil and item.get("name").kind == ...`); a test of the
 same call now counts.
 
+What was run (2026-12-25, NA014 unchecked-result): `nimble test` (12 cases
+pass; seven discarded results in tests/fixtures/bad.nim: `setgroups`
+imported from C, `setgid`, `setuid`, `chdir`, `posix.write`, `fsync`,
+`writeBuffer`; tested results, `close` and a write to standard error in
+tests/fixtures/good.nim), the analyser on itself (no finding), line coverage
+94.5 %, and the same ten projects: one new finding, `discard fsync(fd)` of a folder in ringstore
+(src/ringstore/store.nim:191), and no other finding changed. A first version
+also reported `discard posix.write(1, ...)` in a signal handler of kubik,
+right before `exitnow`; a write to the descriptor 1 or 2 is now left out.
+
 Plan, roughly in order:
 1. Input followed across the project's routines, globals, fields, closures,
    `proc` values, methods and callbacks given to routines outside the project
@@ -281,8 +292,8 @@ Plan, roughly in order:
    engine and its first rules, resource leaks (NA011: files, streams,
    processes, sockets), use after `close` (NA012) and nil dereference of a
    local (NA013), are done; next:
-   unchecked results of C calls, index out of range, paths that leave by an
-   exception.
+   index out of range, paths that leave by an exception. Unchecked results
+   of C calls (NA014) are done, on the typed AST without the engine.
 3. Branch coverage of Nim code (in the manner of gcov, but on the Nim
    source): the same front end puts a counter on every branch of the typed
    AST, after templates and macros are expanded, for the whole project: both

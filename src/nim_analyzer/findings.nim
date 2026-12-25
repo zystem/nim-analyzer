@@ -6,7 +6,7 @@ type
 
   RuleId* = enum
     NA001, NA002, NA003, NA004, NA005, NA006, NA007, NA008, NA009, NA010,
-    NA011, NA012, NA013
+    NA011, NA012, NA013, NA014
 
   Rule* = object
     id*: RuleId
@@ -71,6 +71,10 @@ const rules*: array[RuleId, Rule] = [
     short: "a local ref or ptr is dereferenced on a path where it is nil",
     help: "Give it a value on every path before the use, or return (or raise) " &
       "on the side of the test where it is nil."),
+  Rule(id: NA014, name: "unchecked-result", level: lvWarning,
+    short: "the result of a call that reports failure only by its result is discarded",
+    help: "Test the result: stop when a privilege drop, chdir or fsync fails; " &
+      "repeat a short read or write until all of it is done, or fail."),
 ]
 
 proc `<`*(a, b: Finding): bool =

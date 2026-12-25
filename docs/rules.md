@@ -300,3 +300,42 @@ its arguments.
   reported).
 - Instead: give it a value on every path before the use, or return (or
   raise) on the side of the test where it is nil.
+
+## NA014 unchecked-result
+
+- Level: warning.
+- Finds: `discard` of the result of a call that reports a failure only by
+  its result:
+  - a privilege drop: `setuid`, `setgid`, `seteuid`, `setegid`, `setreuid`,
+    `setregid` of `posix`, and `setresuid`, `setresgid`, `setgroups`,
+    `initgroups` where the project imports them from C itself (`importc`).
+    If it fails, the program goes on with the privileges it had;
+  - a change of folder: `chdir`, `fchdir` of `posix`, and `chroot`
+    imported from C;
+  - `fsync`, `fdatasync`, `ftruncate`, `dup2`, `mlock`, `mlockall` of
+    `posix` (also imported from C): a failure is not seen;
+  - a read or a write that may do only a part: `write`, `read`, `pwrite`,
+    `pread`, `send`, `recv`, `sendto`, `recvfrom` of `posix`;
+    `writeBuffer`, `readBuffer`, `writeBytes`, `writeChars`, `readBytes`,
+    `readChars` of `syncio`; `send` and `recv` of `net` with a `pointer`
+    and a size; `trySend` of `net`.
+
+  Reported at the name of the routine: `the result of posix.setuid is
+  discarded: if it fails, the program goes on with the privileges it had`.
+- How: on the typed AST, at each `discard` statement whose value is such a
+  call (after conversions). Nim makes every result that is not used be
+  discarded, so `discard` is where a result is dropped.
+- Not reported:
+  - `close` of `posix`: it is discarded on purpose in many places (closing
+    a descriptor after another failure), and it is left out;
+  - `posix.write` to the descriptor 1 or 2 (standard output or error), as a
+    literal or a constant: text for a person, often written in a signal
+    handler right before exit, where nothing can be done with a failure;
+  - `send` of `net` with a string and `recv` into a `var string`: the first
+    raises on a failure, the second leaves the length in the string.
+- Does not find: a result put into a variable that is never tested
+  (`let n = posix.write(...)` and no test of `n`); a routine outside this
+  list, such as one of a library that returns an error code.
+- Instead: test the result. Stop when a privilege drop, a change of folder
+  or `fsync` fails; repeat a short read or write until all of it is done, or
+  fail.

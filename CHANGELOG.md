@@ -23,6 +23,14 @@ so far.
   the start of its routine: `result.f = 1` before `new(result)` is
   reported.
 
+- NA014 unchecked-result: `discard` of the result of a call that reports a
+  failure only by its result: a privilege drop (`setuid`, `setgid`, and
+  `setgroups` and others imported from C), `chdir`, `chroot`, `fsync`,
+  `fdatasync`, `ftruncate`, `dup2`, `mlock`, and a read or write that may do
+  only a part (`write`, `read`, `pwrite`, `pread`, `send`, `recv` of
+  `posix`; `writeBuffer` and the like of `syncio`; `trySend` of `net`).
+  `close`, and a write to standard output or error, are left out.
+
 ### Changed
 
 - NA013: after `x != nil` (the side where it is not nil) `x` is taken to be
