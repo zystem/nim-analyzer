@@ -39,15 +39,17 @@ IMAGE = re.compile(r"^([a-z0-9./_-]+@)?sha256:[0-9a-f]{64}$")
 ARCHIVE_README = """nim-analyzer {version}, linux/amd64, musl
 
 This binary was copied out of the image ghcr.io/zystem/nim-analyzer:{version}.
-It reads the standard library of the Nim toolchain it was built with and runs
-that toolchain's `nim`, at the paths of the build:
+It needs a Nim 2.4.2 toolchain (lib/system.nim and bin/nim) on a musl system.
+It takes the first of:
 
-  /usr/local/src/nim/lib        the standard library (Nim 2.4.2)
-  /usr/local/src/nim/bin/nim    the compiler, for the project's config.nims
+  --nim-prefix:DIR              the toolchain given on the command line
+  <folder of the binary>/../lib/nim
+  /usr/local/src/nim            the toolchain of the build, as in the image
+                                ghcr.io/zystem/nim:2.4.2-alpine
 
-So it runs only where Nim 2.4.2 is installed at /usr/local/src/nim on a musl
-system, as in the image ghcr.io/zystem/nim:2.4.2-alpine. Anywhere else use the
-image ghcr.io/zystem/nim-analyzer:{version}, or build from source.
+A toolchain of another Nim version is refused with exit code 2. Without a
+musl system or Nim 2.4.2, use the image ghcr.io/zystem/nim-analyzer:{version},
+or build from source.
 
 Verify this file before use:
 

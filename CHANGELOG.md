@@ -9,6 +9,12 @@ so far.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+A new rule (NA014), NA013 across the routines of the project, and the Nim
+toolchain found at run time. The ten projects the author runs it on gave one
+new finding: a `discard fsync(fd)` (NA014); its fix there is under review.
+
 ### Added
 
 - `--nim-prefix:DIR`: the Nim toolchain to check the code with. Without it

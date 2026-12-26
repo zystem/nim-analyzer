@@ -50,8 +50,8 @@ finding of a rule (the limits of each rule are in
 
 ## Supported versions
 
-Only the latest release gets fixes, including security fixes: 0.2.0, since
-2026-12-24 (0.1.0 gets none any more). When a new release is made, the one
+Only the latest release gets fixes, including security fixes: 0.3.0, since
+2026-12-26 (0.2.0 and 0.1.0 get none any more). When a new release is made, the one
 before it gets no security updates any more. How to verify a release: the README, "Ways to
 install".
 
