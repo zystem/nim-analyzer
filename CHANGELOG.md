@@ -11,6 +11,14 @@ so far.
 
 ### Added
 
+- `--nim-prefix:DIR`: the Nim toolchain to check the code with. Without it
+  the analyser takes `lib/nim` beside the folder of the program (the layout
+  of an AppImage), then the folder set at build time
+  (`-d:nimAnalyzerPrefix=DIR`, by default the toolchain it was built with);
+  0.2.0 read only the paths of its build. A toolchain of another Nim version
+  than the build is refused with exit 2 and a message that names both
+  versions, before it can fail in the middle of the analysis.
+
 - CI uploads the SARIF of the analyser on its own code to GitHub code
   scanning (`github/codeql-action/upload-sarif`), on `main` and on pull
   requests from this repository, in a job of its own that alone may write

@@ -22,6 +22,11 @@ Options:
                         current folder)
   --include-dir:DIR     analyse files under DIR too (default: only the folder
                         of PROJECT.nim and below); may be repeated
+  --nim-prefix:DIR      the Nim toolchain to check the code with: DIR holds
+                        bin/nim, lib/ and config/ (default: DIR/../lib/nim
+                        next to this program, then the folder set when it
+                        was built); it must be the Nim version it was built
+                        with
   --list-rules          print the rules and exit
   --version             print the version and exit
   -h, --help            print this help and exit
@@ -41,6 +46,7 @@ type Opts = object
   includeDirs: seq[string]
   project: string
   compilerArgs: seq[string]   ## compiler options, given again to `nim icconfig`
+  nimPrefix: string           ## --nim-prefix, or ""
   quiet: bool                 ## the user set --hints or --warnings
 
 var
@@ -106,6 +112,9 @@ proc processCmdLine(pass: TCmdLinePass; cmd: string; conf: ConfigRef) =
       of "root":
         if p.val.len == 0: die "--root needs a folder"
         opts.root = p.val
+      of "nimprefix":
+        if p.val.len == 0: die "--nim-prefix needs a folder"
+        opts.nimPrefix = p.val
       of "includedir":
         if p.val.len == 0: die "--include-dir needs a folder"
         if pass == passCmd1: opts.includeDirs.add p.val
@@ -121,13 +130,64 @@ proc processCmdLine(pass: TCmdLinePass; cmd: string; conf: ConfigRef) =
       opts.project = p.key
       if pass == passCmd1: conf.projectName = p.key
 
+# The toolchain the code is checked with. The front end of this program is
+# the compiler of one Nim version, linked in; the standard library and the
+# `nim` it runs for the configuration must be of the same version.
+const
+  # `-d:nimAnalyzerPrefix=/opt/nim` at build time; by default the toolchain
+  # this program was built with
+  nimAnalyzerPrefix {.strdefine.} = querySetting(libPath).parentDir
+  builtWith = $NimMajor & "." & $NimMinor & "." & $NimPatch
+
+proc isToolchain(dir: string): bool =
+  fileExists(dir / "lib" / "system.nim") and fileExists(dir / "bin" / "nim")
+
+proc toolchainVersion(dir: string): string =
+  ## "2.4.2" from lib/system/compilation.nim, or "" when it cannot be read.
+  var parts: array[3, string]
+  try:
+    for line in lines(dir / "lib" / "system" / "compilation.nim"):
+      let l = line.strip
+      for i, name in ["NimMajor*", "NimMinor*", "NimPatch*"]:
+        if l.startsWith(name) and '=' in l:
+          parts[i] = l[l.rfind('=') + 1 .. ^1].strip
+  except IOError, OSError:
+    return ""
+  for x in parts:
+    if x.len == 0 or not x.allCharsInSet(Digits): return ""
+  parts.join(".")
+
+proc findToolchain(): string =
+  ## --nim-prefix; else lib/nim beside the folder of this program (an
+  ## AppImage, or a toolchain unpacked next to it); else the folder set at
+  ## build time. The version must be the one this program was built with.
+  if opts.nimPrefix.len > 0:
+    result = absolutePath(opts.nimPrefix).normalizedPath
+    if not isToolchain(result):
+      die "--nim-prefix: " & result & " holds no Nim toolchain (bin/nim and lib/system.nim)"
+  else:
+    let beside = (getAppDir().parentDir / "lib" / "nim").normalizedPath
+    if isToolchain(beside): result = beside
+    elif isToolchain(nimAnalyzerPrefix): result = nimAnalyzerPrefix
+    else:
+      die "cannot find the Nim toolchain: tried " & beside & " and " &
+        nimAnalyzerPrefix & "; give --nim-prefix:DIR"
+  let v = toolchainVersion(result)
+  if v != builtWith:
+    let found = if v.len > 0: "is Nim " & v else: "has no readable version"
+    die "the Nim toolchain at " & result & " " & found & "; this build of " &
+      "nim-analyzer needs Nim " & builtWith & " (its front end and the standard " &
+      "library must be the same version)"
+
+var nimPrefix: string  ## the toolchain in use, set by main
+
 proc precompileConfig(project: string; dir: string): string =
   ## The project's nim.cfg and config.nims are evaluated once by the `nim` of
   ## the same toolchain (`nim icconfig`), and loadConfigs replays the result.
   ## NimScript is not run in this process: this build has -d:drnim, and the
   ## NimScript module graph the compiler makes for config.nims has no
   ## compatibleProps hook (a nil call in sigmatch).
-  const nimExe = querySetting(libPath).parentDir / "bin" / "nim"
+  let nimExe = nimPrefix / "bin" / "nim"
   if not fileExists(nimExe): die "cannot find the compiler " & nimExe
   result = dir / "config.cfg.nif"
   var args = @["icconfig", "--hints:off", "--icConfigOut:" & result]
@@ -189,11 +249,10 @@ proc main() =
   let cache = newIdentCache()
   let prog = NimProg(supportsStdinFile: false, processCmdLine: processCmdLine)
   prog.initDefinesProg(conf, "nim_analyzer")
-  # The standard library of the compiler this program was built with: the
-  # front end and the library must be the same version.
-  const libDir = querySetting(libPath)
-  conf.libpath = AbsoluteDir(libDir)
-  conf.prefixDir = AbsoluteDir(libDir.parentDir)
+  # the default toolchain while the command line is read (`$lib` in an
+  # option); findToolchain below sets the one in use
+  conf.libpath = AbsoluteDir(nimAnalyzerPrefix / "lib")
+  conf.prefixDir = AbsoluteDir(nimAnalyzerPrefix)
   conf.setCmd cmdCheck
   processSwitch("hints", "off", passCmd1, unknownLineInfo, conf)
   processSwitch("warnings", "off", passCmd1, unknownLineInfo, conf)
@@ -203,6 +262,10 @@ proc main() =
   prog.processCmdLineAndProjectPath(conf)
   if opts.project.len == 0: die "no project file given (see --help)"
   if not fileExists(opts.project): die "cannot open " & opts.project
+  # the standard library of the toolchain (findToolchain checks its version)
+  nimPrefix = findToolchain()
+  conf.libpath = AbsoluteDir(nimPrefix / "lib")
+  conf.prefixDir = AbsoluteDir(nimPrefix)
   try:
     tmpDir = createTempDir("nim-analyzer-", "")
   except OSError:
