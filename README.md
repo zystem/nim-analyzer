@@ -110,6 +110,7 @@ nim-analyzer [options] [compiler options] PROJECT.nim
 | `--fail-level:note\|warning\|error` | `warning` | the lowest level that makes the exit code 1 |
 | `--root:DIR` | current folder | paths in the output are relative to it |
 | `--include-dir:DIR` | none | analyse files under DIR too; may be repeated |
+| `--nim-prefix:DIR` | `lib/nim` beside the program's folder, then the folder set at build time | the Nim toolchain to check the code with: DIR holds `bin/nim`, `lib/` and `config/`; it must be the Nim version the analyser was built with |
 | `--list-rules`, `--version`, `-h` | | print and exit |
 
 Only files under the folder of `PROJECT.nim` (and `--include-dir`) are
@@ -117,6 +118,25 @@ analysed; the standard library and packages are compiled but not reported.
 Any other option is a compiler option (`-d:X`, `--path:DIR`) and is used to
 compile the project, as `nim check` would. Compiler hints and warnings are off
 unless `--hints` or `--warnings` is given.
+
+The toolchain (not in 0.2.0, which reads it only at the paths of its build):
+the analyser's front end is the compiler of one Nim version, linked in, and
+the standard library and the `nim` it runs for the project's configuration
+must be of the same version. It takes the first of: `--nim-prefix:DIR`;
+`lib/nim` beside the folder of the program (`/usr/bin/nim-analyzer` looks at
+`/usr/lib/nim`; an AppImage has this layout); the folder set at build time
+with `-d:nimAnalyzerPrefix=DIR` (by default the toolchain it was built
+with). A folder with no `bin/nim` and `lib/system.nim` is skipped (or, for
+`--nim-prefix`, refused). The version in `lib/system/compilation.nim` is
+compared with the one of the build, and a difference is exit 2:
+
+```
+nim-analyzer: the Nim toolchain at /opt/nim is Nim 2.4.0; this build of nim-analyzer needs Nim 2.4.2 (its front end and the standard library must be the same version)
+```
+
+The other messages: `--nim-prefix: DIR holds no Nim toolchain (bin/nim and
+lib/system.nim)`, and `cannot find the Nim toolchain: tried DIR and DIR;
+give --nim-prefix:DIR`; both are exit 2.
 
 | Exit code | Meaning |
 |---|---|
@@ -283,6 +303,17 @@ tests/fixtures/good.nim), the analyser on itself (no finding), line coverage
 (src/ringstore/store.nim:191), and no other finding changed. A first version
 also reported `discard posix.write(1, ...)` in a signal handler of kubik,
 right before `exitnow`; a write to the descriptor 1 or 2 is now left out.
+
+What was run (2026-12-26, `--nim-prefix` and the toolchain check):
+`nimble test` (16 cases pass; four new ones: the toolchain of the build by
+`--nim-prefix`, a folder with no toolchain, a toolchain of another version,
+and `lib/nim` beside a copy of the program taken before the folder of the
+build), by hand a build with `-d:nimAnalyzerPrefix` set to a missing folder
+("cannot find the Nim toolchain", exit 2), the analyser on itself (no
+finding), line coverage 94.5 %, the hardening and repeatable-build checks,
+the image built locally (the demo gives the same four findings, exit 1), and
+the same ten projects: no finding changed. Not run: a deb, rpm or AppImage
+of Nim (nim-pkg has not released one yet).
 
 Plan, roughly in order:
 1. Input followed across the project's routines, globals, fields, closures,

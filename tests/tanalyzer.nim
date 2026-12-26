@@ -2,8 +2,8 @@
 ## output with parsers. A line "# expect: NA001" in a fixture means exactly one
 ## finding of that rule on that line; no other finding is allowed.
 
-import std/[json, os, osproc, sets, streams, strtabs, strutils, syncio, unittest,
-  xmlparser, xmltree]
+import std/[compilesettings, json, os, osproc, sets, streams, strtabs, strutils,
+  syncio, unittest, xmlparser, xmltree]
 
 const
   here = currentSourcePath.parentDir
@@ -22,13 +22,15 @@ let junitOut = newJUnitOutputFormatter(newFileStream(outDir / "tanalyzer.xml", f
 addOutputFormatter(junitOut)
 addOutputFormatter(newConsoleOutputFormatter())
 
-proc run(args: openArray[string]): (string, int) =
-  let p = startProcess(bin, workingDir = here, args = args,
+proc runWith(exe: string; args: openArray[string]): (string, int) =
+  let p = startProcess(exe, workingDir = here, args = args,
                        options = {poStdErrToStdOut})
   let output = p.outputStream.readAll()
   let code = p.waitForExit()
   p.close()
   (output, code)
+
+proc run(args: openArray[string]): (string, int) = runWith(bin, args)
 
 proc expected(fixture: string): HashSet[string] =
   ## "NA001@7" for each marker.
@@ -157,6 +159,56 @@ suite "command line":
     check code == 0
     for i in 1 .. 14:
       check ("NA" & align($i, 3, '0')) in output
+
+suite "toolchain":
+  # A toolchain of another Nim version: lib/system.nim, bin/nim, and the
+  # version in lib/system/compilation.nim.
+  proc fakeToolchain(dir: string) =
+    removeDir(dir)
+    createDir(dir / "lib" / "system")
+    createDir(dir / "bin")
+    writeFile(dir / "lib" / "system.nim", "")
+    writeFile(dir / "bin" / "nim", "")
+    writeFile(dir / "lib" / "system" / "compilation.nim",
+              "const\n  NimMajor* {.intdefine.}: int = 2\n" &
+              "  NimMinor* {.intdefine.}: int = 4\n  NimPatch* {.intdefine.}: int = 99\n")
+
+  const builtWith = $NimMajor & "." & $NimMinor & "." & $NimPatch
+
+  test "--nim-prefix with the toolchain of the build works":
+    let (output, code) = run(["--nim-prefix:" & querySetting(libPath).parentDir,
+                              "fixtures/good.nim"])
+    checkpoint output
+    check code == 0
+
+  test "--nim-prefix with no toolchain in it is exit 2":
+    let (output, code) = run(["--nim-prefix:" & fixtureOut / "no-toolchain",
+                              "fixtures/good.nim"])
+    checkpoint output
+    check code == 2
+    check "holds no Nim toolchain" in output
+
+  test "a toolchain of another Nim version is exit 2":
+    let fake = fixtureOut / "fake-toolchain"
+    fakeToolchain(fake)
+    let (output, code) = run(["--nim-prefix:" & fake, "fixtures/good.nim"])
+    checkpoint output
+    check code == 2
+    check ("is Nim 2.4.99; this build of nim-analyzer needs Nim " & builtWith) in output
+
+  test "lib/nim beside the program comes before the folder of the build":
+    # the program in app/bin, a toolchain of another version in app/lib/nim:
+    # it is taken (and refused), though the build's toolchain exists
+    let app = fixtureOut / "app"
+    removeDir(app)
+    createDir(app / "bin")
+    copyFileWithPermissions(bin, app / "bin" / "nim-analyzer")
+    fakeToolchain(app / "lib" / "nim")
+    let (output, code) = runWith(app / "bin" / "nim-analyzer", ["fixtures/good.nim"])
+    checkpoint output
+    check code == 2
+    check (app / "lib" / "nim" & " is Nim 2.4.99") in output
+    removeDir(app)
 
 suite "output":
   test "control characters in a path are escaped in text and JUnit":
