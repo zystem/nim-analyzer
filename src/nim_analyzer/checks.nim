@@ -25,6 +25,7 @@ type
   Flow = object
     labels: Table[int, Labels]
     heapOut: Table[int, Labels]
+    values: Table[int, seq[PNode]] ## local -> the values given to it (NA007)
 
   Ctx* = ref object
     conf*: ConfigRef
@@ -84,8 +85,14 @@ const
                 "quoteShellCommand", "dbQuote"]
 
   secretWords = ["secret", "token", "password", "passwd", "pwd", "passphrase",
-                 "apikey", "hmac", "mac", "digest", "signature", "sig", "otp",
+                 "apikey", "hmac", "mac", "signature", "sig", "otp",
                  "nonce", "csrf", "credential", "credentials", "auth"]
+
+  # A digest is a secret only when it is made with a key (an HMAC, a keyed
+  # hash); a checksum of public data leaks nothing when compared with ==.
+  keyedOnlyWords = ["digest"]
+  # Words in the name of a routine whose result is made with a key.
+  keyedCallWords = ["hmac", "mac", "sign", "signature", "keyed"]
 
 const notSecretTails = ["label", "serial", "name", "id", "type", "kind", "url",
   "uri", "path", "file", "count", "len", "length", "size", "index", "idx",
@@ -531,7 +538,24 @@ proc propagate(c: Ctx; f: var Flow; n: PNode): bool =
   for i in 0 ..< n.safeLen:
     if c.propagate(f, n[i]): result = true
 
+proc collectValues(f: var Flow; n: PNode) =
+  ## The values given to each local, by its definition or an assignment.
+  if n == nil: return
+  case n.kind
+  of nkProcDef, nkFuncDef, nkMethodDef, nkIteratorDef, nkConverterDef,
+     nkLambda, nkDo, nkMacroDef, nkTemplateDef, nkTypeSection:
+    return
+  of nkIdentDefs:
+    if n.len >= 3 and n[^1].kind != nkEmpty:
+      for i in 0 ..< n.len - 2:
+        if n[i].kind == nkSym: f.values.mgetOrPut(n[i].sym.key, @[]).add n[^1]
+  of nkAsgn, nkFastAsgn, nkSinkAsgn:
+    if n[0].kind == nkSym: f.values.mgetOrPut(n[0].sym.key, @[]).add n[1]
+  else: discard
+  for i in 0 ..< n.safeLen: collectValues(f, n[i])
+
 proc computeFlow(c: Ctx; owner: PSym; body: PNode): Flow =
+  collectValues(result, body)
   if owner.isRoutine:
     for i in 1 .. 255:
       let p = paramSym(owner, i)
@@ -696,7 +720,28 @@ proc checkSql(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
   elif not isConstString(q):
     c.report(NA004, at, "an SQL query is built at run time")
 
-proc checkSecretCompare(c: Ctx; n: PNode; at: TLineInfo) =
+proc isKeyed(f: Flow; n: PNode; depth = 0): bool =
+  ## A value made with a key: the result of a routine named like an HMAC or
+  ## a signature, or of a call given a key or a secret; for a local, one of
+  ## the values given to it.
+  let n = skipConv(n)
+  if n == nil or depth > 3: return false
+  case n.kind
+  of nkCallKinds:
+    let s = callee(n)
+    if s != nil:
+      for w in splitWords(s.name.s):
+        if w in keyedCallWords: return true
+    for i in 1 ..< n.len:
+      let name = operandName(skipConv(n[i]))
+      if name.len > 0 and (looksSecret(name) or "key" in splitWords(name)):
+        return true
+  of nkSym:
+    for v in f.values.getOrDefault(n.sym.key):
+      if isKeyed(f, v, depth + 1): return true
+  else: discard
+
+proc checkSecretCompare(c: Ctx; f: Flow; n: PNode; at: TLineInfo) =
   let s = callee(n)
   if s == nil or s.name.s != "==" or n.len != 3: return
   if not (isStringish(n[1].typ) and isStringish(n[2].typ)): return
@@ -712,6 +757,15 @@ proc checkSecretCompare(c: Ctx; n: PNode; at: TLineInfo) =
     if name.len > 0 and looksSecret(name):
       c.report(NA007, at, "'" & name & "' looks like a secret and is compared with ==")
       return
+  # A digest only when one side is made with a key.
+  var digestName = ""
+  for side in [n[1], n[2]]:
+    let name = operandName(side)
+    for w in splitWords(name):
+      if w in keyedOnlyWords: digestName = name
+  if digestName.len > 0 and (isKeyed(f, n[1]) or isKeyed(f, n[2])):
+    c.report(NA007, at, "'" & digestName &
+      "' is a digest made with a key and is compared with ==")
 
 proc checkWeak(c: Ctx; n: PNode; at: TLineInfo) =
   let s = callee(n)
@@ -817,7 +871,7 @@ proc visit(c: Ctx; f: Flow; n: PNode; anchor: TLineInfo; sm: var Summary;
     c.checkSinks(f, n, at, sm, report)
     c.checkCall(f, n, at, sm, report)
     if report:
-      c.checkSecretCompare(n, at)
+      c.checkSecretCompare(f, n, at)
       c.checkWeak(n, at)
   elif n.kind == nkExceptBranch:
     if report: c.checkExcept(n, at)

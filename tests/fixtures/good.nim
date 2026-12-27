@@ -33,6 +33,16 @@ proc pick(alg, tokenLabel, wantLabel, sig: string): bool =
   alg == macJose("256") or tokenLabel == wantLabel or sig == ""
 echo pick("a", "b", "c", "d"), algOf("x")
 
+# a digest of public data, compared with a peer's: nothing secret leaks
+proc dayDigest(dir, day: string): string = dir & day
+proc sameDay(dir, day, digest: string): bool =
+  dayDigest(dir, day) == digest
+proc sameLocal(dir, day, peerDigest: string): bool =
+  var mine = ""
+  mine = dayDigest(dir, day)
+  mine == peerDigest
+echo sameDay("a", "b", "c"), sameLocal("a", "b", "c")
+
 # Resources closed on every path, or passed on: no NA011.
 type Holder = object
   f: File

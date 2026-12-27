@@ -39,6 +39,17 @@ proc check(token, expected: string): bool =
 proc verify(mac: seq[byte]; want: seq[byte]): bool =
   result = mac == want                                   # expect: NA007
 
+# a digest is a secret when it is made with a key
+proc hmacSha256(key, msg: string): string = key & msg
+proc tagOf(key, msg: string): string = msg & key
+
+proc verifyDigest(secretKey, msg, digest: string): bool =
+  hmacSha256(secretKey, msg) == digest                   # expect: NA007
+
+proc verifyLocal(key, msg, digest: string): bool =
+  let expected = tagOf(key, msg)
+  expected == digest                                     # expect: NA007
+
 proc swallow() =
   try:
     discard parseInt("x")
@@ -343,6 +354,7 @@ shell()
 injection()
 paths()
 echo check("a", "b"), verify(@[], @[])
+echo verifyDigest("k", "m", "d"), verifyLocal("k", "m", "d")
 swallow()
 globalsFields()
 valuesMethods()

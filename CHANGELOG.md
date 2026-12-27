@@ -9,6 +9,15 @@ so far.
 
 ## [Unreleased]
 
+### Fixed
+
+- NA007 secret-compare reported every `==` on a name with the word
+  `digest`, also a checksum of public data compared with a peer's value
+  (`dayDigest(dir, day) == digest`, seen in ringstore). A digest is now
+  reported only when one side is made with a key: an HMAC- or
+  signature-named routine, or a call given a key or a secret, directly or
+  through a local variable.
+
 ## [0.3.0] - 2026-12-26
 
 A new rule (NA014), NA013 across the routines of the project, and the Nim
