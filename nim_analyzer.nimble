@@ -1,5 +1,5 @@
 # Package
-version       = "0.3.0"
+version       = "0.3.1"
 author        = "Andrii Zahriadskyi"
 description   = "Static analyser for Nim: the compiler's own front end, typed-AST security rules, SARIF and JUnit output."
 license       = "MIT"
