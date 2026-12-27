@@ -9,6 +9,10 @@ so far.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
+A fix of NA007, which reported checksums of public data.
+
 ### Fixed
 
 - NA007 secret-compare reported every `==` on a name with the word
