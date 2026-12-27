@@ -150,9 +150,18 @@ its arguments.
 - Finds: `==` between two strings or byte sequences where one side is named
   like a secret. The name is split into words (`apiKey` gives `api`, `key`);
   a secret is a word among `secret`, `token`, `password`, `passwd`, `pwd`,
-  `passphrase`, `apikey`, `hmac`, `mac`, `digest`, `signature`, `sig`, `otp`,
+  `passphrase`, `apikey`, `hmac`, `mac`, `signature`, `sig`, `otp`,
   `nonce`, `csrf`, `credential(s)`, `auth`, or `key` after `api`, `priv`,
   `private`, `secret`, `session`, `auth`, `signing`, `master`.
+- A name with the word `digest` is reported only when one side is made with
+  a key: a call of a routine whose name has `hmac`, `mac`, `sign`,
+  `signature` or `keyed`, or a call given an argument named like a secret or
+  with the word `key` (`hmacSha256(secretKey, msg) == digest`); for a local
+  variable, a value given to it in the same routine (its definition or an
+  assignment). A checksum of public data compared with a peer's
+  (`dayDigest(dir, day) == digest`) leaks nothing and is not reported. A key
+  that reaches the digest through a field, a global or another routine's
+  body is not seen.
 - Not reported: a comparison with a constant (`sig == ""`); a name that ends
   in a word that describes a secret rather than holding it (`tokenLabel`,
   `passwordLen`, `keyId`: the list is `notSecretTails` in
