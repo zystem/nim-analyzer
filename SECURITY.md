@@ -59,12 +59,21 @@ install".
 
 The files and the image of a release are signed by the release workflow
 (Sigstore, keyless): the commands and what they print are in the README,
-"Ways to install". The release tag itself is signed with the maintainer's
-SSH key (`git tag -s`), from 0.1.0 on. The public key is in
-[docs/allowed_signers](docs/allowed_signers) (key type ed25519, fingerprint
-`SHA256:lW4afK66UsIcTD4xXiwz2vutEsLvEYqYk+pTx+MuPHo`) and in the maintainer's
-GitHub account as a signing key, so GitHub shows the tag as "Verified". To
-check it yourself:
+"Ways to install". The release tag itself is signed with a maintainer's
+SSH key (`git tag -s`), from 0.1.0 on. The public keys are in
+[docs/allowed_signers](docs/allowed_signers), both of type ed25519:
+
+| Maintainer | Fingerprint | Tags signed |
+|---|---|---|
+| zystem (owner) | `SHA256:lW4afK66UsIcTD4xXiwz2vutEsLvEYqYk+pTx+MuPHo` | v0.1.0 to v0.3.1 |
+| Juliesergienko | `SHA256:CJ6sDaGpNVxXxgfEprcfe2dzmDGtEaJmmhc2vsnVSgU` | none yet (added 2026-12-28, so that she can release when the owner cannot) |
+
+The second line's principal is `*` (any identity), so `git tag -v` names
+the tagger's address, not a fixed one; the fingerprint is what to check.
+The owner's key is in the owner's GitHub account as a signing key, so
+GitHub shows the owner's tags as "Verified"; the second key was not in
+Juliesergienko's account on 2026-12-28 (her tags show "Verified" only once
+it is). To check a tag yourself:
 
 ```bash
 git clone https://github.com/zystem/nim-analyzer && cd nim-analyzer
@@ -81,7 +90,7 @@ tag v0.1.0
 
 (`...` cuts the tagger line and the message; run on 2026-12-22 in a fresh
 clone; the file then came from this change.) The output must say
-`Good "git" signature` and show the fingerprint above. Compare the
+`Good "git" signature` and show one of the fingerprints above. Compare the
 fingerprint with the one in the maintainer's GitHub account, since the file
 in the repository is only as trustworthy as the repository. A change of the
 key is announced in the release notes and made in a commit that the
