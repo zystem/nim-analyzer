@@ -14,6 +14,10 @@ yet, and there is no way to switch a rule off.
 `readAll`, `readLines` of `syncio`; `recv`, `recvLine`, `recvFrom` of `net`
 and `asyncnet`; `getContent`, `postContent`, `body` of `httpclient`; the
 fields `body`, `url`, `headers`, `hostname` of an `asynchttpserver.Request`.
+The first four (the command line and the environment) are the **operator's
+input**: whoever runs the program chose it. They are followed the same way
+and count for NA003 and NA005 as any input; for NA006 they give a note (see
+there).
 It is followed through `let`/`var`, assignment, `add`/`&=` and other calls with a `var` string as
 the first argument, `for` loops, and any expression whose type is a string,
 a `cstring`, a `char` or a sequence or array of them. A number, a `bool` or
@@ -134,15 +138,25 @@ its arguments.
 
 ## NA006 path-from-input
 
-- Level: warning.
+- Level: warning; a note when every input that reaches the path is the
+  operator's (`paramStr`, `commandLineParams`, `getEnv`, `envPairs`), with
+  the message "uses input from the command line or the environment as a
+  path". A program or a client library reads the files its operator names
+  (`$KUBECONFIG`, a path given on the command line): that is its purpose,
+  not a traversal. A note is below the default `--fail-level`, so it does
+  not change the exit code; it stays in the text, SARIF and JUnit output.
+  Give `--fail-level:note` where the environment is not the operator's, as
+  in a setuid program or a CGI script.
 - Finds: untrusted input passed as a path (a parameter named `filename`,
   `path`, `dir`, `source`, `dest`, `file`, `src` or `dst`) to `readFile`,
   `writeFile`, `open`, `readLines`, `lines`, `removeFile`, `tryRemoveFile`,
   `removeDir`, `createDir`, `existsOrCreateDir`, `copyFile`,
   `copyFileWithPermissions`, `moveFile`, `copyDir`, `moveDir`, `openAsync`,
   `newFileStream`, `openFileStream` of the standard library.
-- Instead: refuse `..`, absolute paths and links, or map the input to a name
-  you choose (`extractFilename` and a fixed folder).
+- Instead: for a path from a peer (the network, an HTTP request, standard
+  input), refuse `..`, absolute paths and links, or map the input to a name
+  you choose (`extractFilename` and a fixed folder). For the note, nothing
+  is to be written when the operator is meant to choose the file.
 
 ## NA007 secret-compare
 

@@ -1,5 +1,5 @@
 # A line with an expect comment must give exactly the rules it names.
-import std/[os, osproc, random, sequtils, streams, strutils]
+import std/[net, os, osproc, random, sequtils, streams, strutils]
 import checksums/md5
 import db_connector/db_sqlite
 from std/posix import nil
@@ -30,8 +30,15 @@ proc sqlq(db: DbConn; id: string) =
 
 proc paths() =
   let f = paramStr(2)
-  echo readFile("/srv/data/" & f)                        # expect: NA006
-  removeFile(f)                                          # expect: NA006
+  echo readFile("/srv/data/" & f)                        # expect: NA006/note
+  removeFile(f)                                          # expect: NA006/note
+
+# a path that came from a peer, not from the operator: a warning
+proc fromPeer(sock: Socket) =
+  let name = sock.recvLine()
+  removeFile("/srv/spool/" & name)                       # expect: NA006/warning
+  let line = stdin.readLine()
+  discard readFile(line)                                 # expect: NA006/warning
 
 proc check(token, expected: string): bool =
   token == expected                                      # expect: NA007
@@ -96,7 +103,7 @@ proc across(db: DbConn) =
   var name = ""
   readName(name)
   discard execShellCmd("echo " & name)                   # expect: NA003
-  cleanup(paramStr(2))                                   # expect: NA006
+  cleanup(paramStr(2))                                   # expect: NA006/note
   discard findUser(db, paramStr(3))                      # expect: NA005
   discard execShellCmd(rec(paramStr(4), 3))              # expect: NA003
   # The summaries are exact: the input does not reach these commands.
@@ -123,7 +130,7 @@ proc load(): Config = Config(path: getEnv("CFG"))
 proc setName(c: var Config; n: string) = c.name = n
 
 proc useConfig(c: Config) =
-  removeFile(c.path)                                     # expect: NA006
+  removeFile(c.path)                                     # expect: NA006/note
   discard execShellCmd("echo " & c.name)                 # expect: NA003
   discard execShellCmd(c.note)                           # expect: NA003
 
@@ -355,6 +362,7 @@ injection()
 paths()
 echo check("a", "b"), verify(@[], @[])
 echo verifyDigest("k", "m", "d"), verifyLocal("k", "m", "d")
+fromPeer(newSocket())
 swallow()
 globalsFields()
 valuesMethods()

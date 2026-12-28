@@ -36,7 +36,7 @@ type
     bodies: seq[(PSym, PNode)]  ## every body of the project, in the order seen
     bodyOf: Table[int, int]     ## routine -> its index in `bodies`
     summaries: Table[int, Summary]
-    heap: Table[int, Labels]    ## global or field -> {untrusted} once input is
+    heap: Table[int, Labels]    ## global or field -> the input labels once input is
                                 ## written into it anywhere in the project
     heapChanged: bool
     methods: Table[string, seq[PSym]]  ## name -> the methods of the project
@@ -66,11 +66,16 @@ const
   sqlSink = Sink(modules: @["db_common", "db_sqlite", "db_postgres", "db_mysql"],
                  names: @["sql"], params: @["query"])
 
-  # Calls whose result is untrusted input.
-  sources = {
+  # Calls whose result is input chosen by whoever runs the program: the
+  # command line and the environment (label `operator`).
+  operatorSources = {
     "cmdline": @["paramStr", "commandLineParams"],
     "os": @["paramStr", "commandLineParams", "getEnv", "envPairs"],
     "envvars": @["getEnv", "envPairs"],
+  }.toTable
+
+  # Calls whose result is untrusted input from elsewhere (label `untrusted`).
+  sources = {
     "syncio": @["readLine", "readAll", "readLines"],
     "net": @["recv", "recvLine", "recvFrom"],
     "asyncnet": @["recv", "recvLine", "recvFrom"],
@@ -230,8 +235,10 @@ proc report(c: Ctx; rule: RuleId; info: TLineInfo; msg: string;
 
 # --- data flow (flow-insensitive, across the routines of the project) ------
 #
-# Every value carries a set of labels: 0 means "holds untrusted input", i > 0
-# means "holds what parameter i of this routine held". A routine's summary
+# Every value carries a set of labels: 0 means "holds untrusted input", 255
+# means "holds input from the command line or the environment" (the operator
+# chose it), i in 1 .. 254 means "holds what parameter i of this routine
+# held". A routine's summary
 # says which labels reach its result, its `var` parameters and the sinks
 # inside it; a call to a routine of the project uses the summary instead of
 # the body. The summaries are computed again until none changes; then one last
@@ -253,7 +260,11 @@ proc report(c: Ctx; rule: RuleId; info: TLineInfo; msg: string;
 # arguments of that call; what the outside routine passes from elsewhere is
 # not known.
 
-const untrusted = 0'u8
+const
+  untrusted = 0'u8
+  operator = 255'u8
+  inputs: Labels = {untrusted, operator}
+  maxParam = 254
 
 proc key(s: PSym): int =
   ## Unique across modules (an item id is unique within its module only).
@@ -271,19 +282,23 @@ proc resultSym(s: PSym): PSym =
     s.ast[resultPos].sym
   else: nil
 
-proc isSource(n: PNode): bool =
+proc sourceOf(n: PNode): Labels =
+  ## The label of a source of input, or {} when `n` is not one.
   let s = callee(n)
   if s != nil:
     let m = moduleOf(s)
-    return m in sources and s.name.s in sources[m]
+    if m in operatorSources and s.name.s in operatorSources[m]: return {operator}
+    if m in sources and s.name.s in sources[m]: return {untrusted}
+    return {}
   if n.kind == nkDotExpr and n.len > 1 and n[1].kind == nkSym and
       n[0].typ != nil:
     let t = n[0].typ.skipTypes(abstractInst + {tyVar, tyPtr, tyRef})
     if t.sym != nil:
       let m = moduleOf(t.sym)
-      return m in sourceFields and t.sym.name.s == "Request" and
-        n[1].sym.name.s in sourceFields[m]
-  false
+      if m in sourceFields and t.sym.name.s == "Request" and
+          n[1].sym.name.s in sourceFields[m]:
+        return {untrusted}
+  {}
 
 proc isGlobal(s: PSym): bool =
   s != nil and s.kind in {skVar, skLet} and sfGlobal in s.flags
@@ -381,8 +396,8 @@ proc callbacks(c: Ctx; n: PNode): seq[(PSym, int)] =
 proc mapCallback(ls, input: Labels): Labels =
   ## Labels of a callback's summary, in the caller's terms: every parameter
   ## of the callback may get any of the other arguments of the call.
-  result = ls * {untrusted}
-  if ls - {untrusted} != {}: result = result + input
+  result = ls * inputs
+  if ls - inputs != {}: result = result + input
 
 proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels
 
@@ -398,7 +413,7 @@ proc callbackInput(c: Ctx; f: Flow; n: PNode; cbs: seq[(PSym, int)]): Labels =
 proc mapLabels(c: Ctx; f: Flow; call: PNode; ls: Labels): Labels =
   ## Labels of a callee's summary, in the caller's terms.
   for l in ls:
-    if l == untrusted: result.incl untrusted
+    if l in inputs: result.incl l
     elif l.int < call.len: result = result + c.labelsOf(f, call[l.int])
 
 proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
@@ -412,7 +427,8 @@ proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
      nkMethodDef, nkIteratorDef, nkLambda, nkDo:
     return {}
   else: discard
-  if isSource(n): return {untrusted}
+  let src = sourceOf(n)
+  if src != {}: return src
   let s = callee(n)
   if s != nil and s.name.s in sanitizers: return {}
   # A number, a bool or an object made from input is not followed further.
@@ -442,14 +458,14 @@ proc labelsOf(c: Ctx; f: Flow; n: PNode): Labels =
     for (t, _) in cbs:
       result = result + mapCallback(c.summaries.getOrDefault(t.key).ret, input)
 
-proc tainted(c: Ctx; f: Flow; n: PNode): bool = untrusted in c.labelsOf(f, n)
 
 proc writeLoc(c: Ctx; f: var Flow; k: int; ls: Labels) =
   ## Labels written into a global or a field.
-  if untrusted in ls and untrusted notin c.heap.getOrDefault(k):
-    c.heap[k] = {untrusted}
+  let held = c.heap.getOrDefault(k)
+  if not (ls * inputs <= held):
+    c.heap[k] = held + ls * inputs
     c.heapChanged = true
-  let ps = ls - {untrusted}
+  let ps = ls - inputs
   if ps != {}:
     let old = f.heapOut.getOrDefault(k)
     if not (ps <= old): f.heapOut[k] = old + ps
@@ -557,7 +573,7 @@ proc collectValues(f: var Flow; n: PNode) =
 proc computeFlow(c: Ctx; owner: PSym; body: PNode): Flow =
   collectValues(result, body)
   if owner.isRoutine:
-    for i in 1 .. 255:
+    for i in 1 .. maxParam:
       let p = paramSym(owner, i)
       if p == nil: break
       result.labels[p.key] = {i.uint8}
@@ -606,10 +622,22 @@ proc argFor(n: PNode; s: PSym; names: openArray[string]): seq[PNode] =
   for i in 1 ..< n.len:
     if paramName(s, i) in names: result.add n[i]
 
+proc inputWords(rule: RuleId; ls: Labels): string =
+  ## How a finding names the input it found.
+  if rule == NA006 and untrusted notin ls:
+    "input from the command line or the environment"
+  else: "untrusted input"
+
+proc inputLevel(rule: RuleId; ls: Labels): Level =
+  ## NA006 from the command line or the environment is a note: the operator
+  ## who runs the program chose the path; a path from anywhere else keeps
+  ## the rule's level.
+  if rule == NA006 and untrusted notin ls: lvNote else: rules[rule].level
+
 proc sinkHit(c: Ctx; sm: var Summary; ls: Labels; rule: RuleId; sink: string) =
   ## A sink argument that holds a parameter goes into the routine's summary.
   for l in ls:
-    if l != untrusted:
+    if l notin inputs:
       sm.addSink SinkUse(param: l, rule: rule, sink: sink, path: sink)
 
 proc checkShell(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
@@ -630,7 +658,7 @@ proc checkShell(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
   let ls = c.labelsOf(f, cmd)
   c.sinkHit(sm, ls, NA003, what)
   if not report: return
-  if untrusted in ls:
+  if ls * inputs != {}:
     c.report(NA003, at, what & " runs a shell command that holds untrusted input")
   elif not isConstString(cmd):
     c.report(NA002, at, what & " runs a shell command built at run time")
@@ -646,8 +674,9 @@ proc checkSinks(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
     var ls: Labels
     for a in argFor(n, s, pathSink.params): ls = ls + c.labelsOf(f, a)
     c.sinkHit(sm, ls, NA006, m & "." & s.name.s)
-    if report and untrusted in ls:
-      c.report(NA006, at, m & "." & s.name.s & " uses untrusted input as a path")
+    if report and ls * inputs != {}:
+      c.report(NA006, at, m & "." & s.name.s & " uses " & inputWords(NA006, ls) &
+               " as a path", inputLevel(NA006, ls))
 
 proc checkCallbacks(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
                     report: bool) =
@@ -664,13 +693,14 @@ proc checkCallbacks(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
     for u in via.sinks:
       let path = outside & " -> " & u.path
       for l in input:
-        if l != untrusted:
+        if l notin inputs:
           sm.addSink SinkUse(param: l, rule: u.rule, sink: u.sink, path: path)
-      if report and untrusted in input:
+      if report and input * inputs != {}:
         let arg = skipConv(n[i])
         let site = if c.inProject(arg.info): arg.info else: at
         c.report(u.rule, site, outside & " may call " & displayName(t) &
-                 " with untrusted input, which reaches " & u.sink & " (" & path & ")")
+                 " with " & inputWords(u.rule, input) & ", which reaches " &
+                 u.sink & " (" & path & ")", inputLevel(u.rule, input))
 
 proc checkCall(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
                report: bool) =
@@ -689,15 +719,15 @@ proc checkCall(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
     if u.param.int >= n.len: continue
     let ls = c.labelsOf(f, n[u.param.int])
     for l in ls:
-      if l != untrusted:
+      if l notin inputs:
         sm.addSink SinkUse(param: l, rule: u.rule, sink: u.sink, path: u.path)
-    if report and untrusted in ls:
+    if report and ls * inputs != {}:
       # at the name of the callee, not at the parenthesis of the call
       var callee = n[0]
       if callee.kind == nkDotExpr and callee.len > 1: callee = callee[1]
       let site = if c.inProject(callee.info): callee.info else: at
-      c.report(u.rule, site, name & " passes untrusted input to " & u.sink &
-               " (" & u.path & ")")
+      c.report(u.rule, site, name & " passes " & inputWords(u.rule, ls) &
+               " to " & u.sink & " (" & u.path & ")", inputLevel(u.rule, ls))
 
 proc isSqlQueryType(t: PType): bool =
   if t == nil: return false
@@ -715,7 +745,7 @@ proc checkSql(c: Ctx; f: Flow; n: PNode; at: TLineInfo; sm: var Summary;
   let ls = c.labelsOf(f, q)
   c.sinkHit(sm, ls, NA005, "an SQL query")
   if not report: return
-  if untrusted in ls:
+  if ls * inputs != {}:
     c.report(NA005, at, "an SQL query holds untrusted input")
   elif not isConstString(q):
     c.report(NA004, at, "an SQL query is built at run time")
@@ -891,7 +921,7 @@ proc summarise(c: Ctx; owner: PSym; body: PNode): Summary =
   let r = resultSym(owner)
   if r != nil: result.ret = f.labels.getOrDefault(r.key)
   result.heapOut = f.heapOut
-  for i in 1 .. 255:
+  for i in 1 .. maxParam:
     let p = paramSym(owner, i)
     if p == nil: break
     if p.typ != nil and p.typ.kind == tyVar and isStringish(p.typ):
