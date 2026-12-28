@@ -9,6 +9,16 @@ so far.
 
 ## [Unreleased]
 
+### Changed
+
+- NA006 path-from-input is a note, not a warning, when every input that
+  reaches the path came from the command line or the environment
+  (`paramStr`, `commandLineParams`, `getEnv`, `envPairs`): the operator who
+  runs the program chose that file (nim-kubeclient reads `$KUBECONFIG` and
+  the files it names). The message says "input from the command line or
+  the environment". A path from the network, an HTTP request or standard
+  input stays a warning. NA003 and NA005 are unchanged.
+
 ## [0.3.1] - 2026-12-27
 
 A fix of NA007, which reported checksums of public data.

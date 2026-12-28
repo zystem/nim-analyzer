@@ -3,7 +3,7 @@
 ## finding of that rule on that line; no other finding is allowed.
 
 import std/[compilesettings, json, os, osproc, sets, streams, strtabs, strutils,
-  syncio, unittest, xmlparser, xmltree]
+  syncio, tables, unittest, xmlparser, xmltree]
 
 const
   here = currentSourcePath.parentDir
@@ -32,16 +32,30 @@ proc runWith(exe: string; args: openArray[string]): (string, int) =
 
 proc run(args: openArray[string]): (string, int) = runWith(bin, args)
 
-proc expected(fixture: string): HashSet[string] =
-  ## "NA001@7" for each marker.
+proc markers(fixture: string): seq[(string, string)] =
+  ## ("NA001@7", level) for each marker; the level is "" unless the marker
+  ## names one (`NA006/note`).
   var n = 0
   for line in lines(fixture):
     inc n
     let i = line.find("# expect: ")
     if i >= 0:
-      for id in line[i + "# expect: ".len .. ^1].split({',', ' '}):
+      for word in line[i + "# expect: ".len .. ^1].split({',', ' '}):
+        let parts = word.split('/')
+        let id = parts[0]
         if id.len == 5 and id.startsWith("NA") and id[2..4].allCharsInSet(Digits):
-          result.incl id & "@" & $n
+          result.add (id & "@" & $n, if parts.len > 1: parts[1] else: "")
+
+proc expected(fixture: string): HashSet[string] =
+  ## "NA001@7" for each marker.
+  for (k, _) in markers(fixture): result.incl k
+
+proc sarifLevels(file: string): Table[string, string] =
+  ## "NA001@7" -> the SARIF level of that result.
+  let j = parseFile(file)
+  for r in j["runs"][0]["results"]:
+    let region = r["locations"][0]["physicalLocation"]["region"]
+    result[r["ruleId"].getStr & "@" & $region["startLine"].getInt] = r["level"].getStr
 
 proc sarifFindings(file: string): HashSet[string] =
   let j = parseFile(file)
@@ -74,10 +88,29 @@ suite "fixtures":
     check fileExists(r.junit)
     let want = expected(fixtures / "bad.nim")
     let got = sarifFindings(r.sarif)
-    check want.len == 81
+    check want.len == 83
     for x in want - got: checkpoint "missing: " & x
     for x in got - want: checkpoint "unexpected: " & x
     check got == want
+
+  test "bad.nim: the levels that markers name":
+    let r = analyse("bad")
+    let levels = sarifLevels(r.sarif)
+    var named = 0
+    for (k, level) in markers(fixtures / "bad.nim"):
+      if level.len > 0:
+        inc named
+        checkpoint k & " wants " & level & ", got " & levels.getOrDefault(k)
+        check levels.getOrDefault(k) == level
+    # every NA006 marker names its level: from the command line or the
+    # environment a note, from anywhere else a warning
+    var na006 = 0
+    for (k, level) in markers(fixtures / "bad.nim"):
+      if k.startsWith("NA006@"):
+        inc na006
+        check level in ["note", "warning"]
+    check na006 == 6
+    check named == na006
 
   test "bad.nim: JUnit has a failing case for each rule with findings":
     let r = analyse("bad")
