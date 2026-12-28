@@ -69,7 +69,10 @@ SSH key (`git tag -s`), from 0.1.0 on. The public keys are in
 | Juliesergienko | `SHA256:CJ6sDaGpNVxXxgfEprcfe2dzmDGtEaJmmhc2vsnVSgU` | none yet (added 2026-12-28, so that she can release when the owner cannot) |
 
 The second line's principal is `*` (any identity), so `git tag -v` names
-the tagger's address, not a fixed one; the fingerprint is what to check.
+the tagger's address, not a fixed one; the fingerprint is what to check. It
+is limited to `namespaces="git"`: the key is accepted for git signatures
+only, not for a signature made for another purpose (`ssh-keygen -Y sign -n
+file`).
 The owner's key is in the owner's GitHub account as a signing key, so
 GitHub shows the owner's tags as "Verified"; the second key was not in
 Juliesergienko's account on 2026-12-28 (her tags show "Verified" only once
