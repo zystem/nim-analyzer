@@ -9,6 +9,10 @@ so far.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-29
+
+NA006 from the command line or the environment is a note.
+
 ### Changed
 
 - NA006 path-from-input is a note, not a warning, when every input that
