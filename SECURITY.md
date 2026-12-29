@@ -50,8 +50,8 @@ finding of a rule (the limits of each rule are in
 
 ## Supported versions
 
-Only the latest release gets fixes, including security fixes: 0.3.1, since
-2026-12-27 (0.3.0 and older get none any more). When a new release is made, the one
+Only the latest release gets fixes, including security fixes: 0.3.2, since
+2026-12-29 (0.3.1 and older get none any more). When a new release is made, the one
 before it gets no security updates any more. How to verify a release: the README, "Ways to
 install".
 
@@ -65,7 +65,7 @@ SSH key (`git tag -s`), from 0.1.0 on. The public keys are in
 
 | Maintainer | Fingerprint | Tags signed |
 |---|---|---|
-| zystem (owner) | `SHA256:lW4afK66UsIcTD4xXiwz2vutEsLvEYqYk+pTx+MuPHo` | v0.1.0 to v0.3.1 |
+| zystem (owner) | `SHA256:lW4afK66UsIcTD4xXiwz2vutEsLvEYqYk+pTx+MuPHo` | v0.1.0 to v0.3.2 |
 | Juliesergienko | `SHA256:CJ6sDaGpNVxXxgfEprcfe2dzmDGtEaJmmhc2vsnVSgU` | none yet (added 2026-12-28, so that she can release when the owner cannot) |
 
 The second line's principal is `*` (any identity), so `git tag -v` names
