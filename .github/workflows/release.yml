@@ -92,7 +92,7 @@ jobs:
       id-token: write # keyless signing
       attestations: write # the attestations
       packages: write # sign the image (GitHub checks this statically)
-    uses: zystem/ci/.github/workflows/release-program.yml@3a8d3bd4747eab42f1785230e85e97cf49d3f1ce # v0.1.4
+    uses: zystem/ci/.github/workflows/release-program.yml@390091a38afd23dffadd9974d1804ed102cf46e2 # v0.1.5
     with:
       artifact: dist
       files: |
