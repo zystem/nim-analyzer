@@ -50,7 +50,7 @@ Nim 2.4.2 toolchain it checks code with. Mount the project read-only at
 repository:
 
 ```bash
-docker run --rm --read-only --tmpfs /tmp -v "$PWD/examples:/src:ro" ghcr.io/zystem/nim-analyzer:0.3.0 demo.nim
+docker run --rm --read-only --tmpfs /tmp -v "$PWD/examples:/src:ro" ghcr.io/zystem/nim-analyzer:0.3.2 demo.nim
 ```
 
 ```
@@ -60,8 +60,8 @@ demo.nim:9:1: error: [NA003 command-injection] grepFor passes untrusted input to
 demo.nim:11:16: error: [NA003 command-injection] osproc.execCmd runs a shell command that holds untrusted input
 ```
 
-(Run on 2026-12-26 with the published image, digest
-`sha256:6dcd79625bcfa3a2a9deb4486d05fad8bafb56114bfde3680fc2103c74e1c17e`.)
+(Run on 2026-12-29 with the published image, digest
+`sha256:4d741d0d359cc2f6a6e27455baf24f7c392f97db8ab1ffd2ad39bfd7f0706b9e`.)
 
 The exit code is 1 (findings at or above `warning`). Line 4 is NA002: inside
 `grepFor` the command is built from a parameter, not from untrusted input.
@@ -74,13 +74,13 @@ so that it may write there (the image's own user, 65534, may not: exit code
 2, "cannot write"):
 
 ```bash
-docker run --rm --tmpfs /tmp --user "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/zystem/nim-analyzer:0.3.0 --sarif:build/nim-analyzer.sarif --junit:build/nim-analyzer.xml src/myproject.nim
+docker run --rm --tmpfs /tmp --user "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/zystem/nim-analyzer:0.3.2 --sarif:build/nim-analyzer.sarif --junit:build/nim-analyzer.xml src/myproject.nim
 ```
 
 It prints the findings as above, exits with 1 and leaves
 `build/nim-analyzer.sarif` (4 results) and `build/nim-analyzer.xml` (15 test
 cases: one per rule and one for the compilation; 3 rules failed). Run on
-2026-12-26 with the published 0.3.0 image, on a copy of `examples/demo.nim`
+2026-12-29 with the published 0.3.2 image, on a copy of `examples/demo.nim`
 as `src/myproject.nim`.
 
 A project with nimble dependencies needs them in the container too: mount
@@ -151,8 +151,8 @@ give --nim-prefix:DIR`; both are exit 2.
 
 | Way | For |
 |---|---|
-| The image `ghcr.io/zystem/nim-analyzer:0.3.0` (linux/amd64) | CI and everyday use: it holds the Nim 2.4.2 toolchain the analyser needs |
-| The archive `nim-analyzer-0.3.0-linux-amd64-musl.tar.gz` of the GitHub release | a musl system with a Nim 2.4.2 toolchain, as `ghcr.io/zystem/nim:2.4.2-alpine`: the binary finds it at `/usr/local/src/nim` (the path of its build) or where `--nim-prefix:DIR` says (its `README.txt` gives the order) |
+| The image `ghcr.io/zystem/nim-analyzer:0.3.2` (linux/amd64) | CI and everyday use: it holds the Nim 2.4.2 toolchain the analyser needs |
+| The archive `nim-analyzer-0.3.2-linux-amd64-musl.tar.gz` of the GitHub release | a musl system with a Nim 2.4.2 toolchain, as `ghcr.io/zystem/nim:2.4.2-alpine`: the binary finds it at `/usr/local/src/nim` (the path of its build) or where `--nim-prefix:DIR` says (its `README.txt` gives the order) |
 | `nimble build_analyzer` in a clone | development, or another Nim 2.4 toolchain |
 
 Each release is made by `.github/workflows/release.yml` from a tag, with the
@@ -164,11 +164,11 @@ out of it). SLSA Build L2: the files are built by this repository's own job.
 Verify before use:
 
 ```bash
-gh attestation verify nim-analyzer-0.3.0-linux-amd64-musl.tar.gz --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
+gh attestation verify nim-analyzer-0.3.2-linux-amd64-musl.tar.gz --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
 ```
 
 ```
-Loaded digest sha256:1bff837baca11cc468cd54cc62db1f16a84613ad452487a72bf3e7c1ae556a04 for file://nim-analyzer-0.3.0-linux-amd64-musl.tar.gz
+Loaded digest sha256:0363c3677ca731cae7bc0508b4ea8d1fc827685ff03bea533905de2da64340cc for file://nim-analyzer-0.3.2-linux-amd64-musl.tar.gz
 Loaded 1 attestation from GitHub API
 ...
 ✓ Verification succeeded!
@@ -177,7 +177,7 @@ The following 1 attestation matched the policy criteria
 
 - Attestation #1
   - Build repo:..... zystem/nim-analyzer
-  - Build workflow:. .github/workflows/release.yml@refs/tags/v0.3.0
+  - Build workflow:. .github/workflows/release.yml@refs/tags/v0.3.2
   - Signer repo:.... zystem/ci
   - Signer workflow: .github/workflows/release-program.yml@39804df978e2027b9e4b13363166f47f346b7f17
 ```
@@ -185,11 +185,11 @@ The following 1 attestation matched the policy criteria
 The image is checked the same way, and prints the same lines for its digest:
 
 ```bash
-gh attestation verify oci://ghcr.io/zystem/nim-analyzer:0.3.0 --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
+gh attestation verify oci://ghcr.io/zystem/nim-analyzer:0.3.2 --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
 ```
 
 ```
-Loaded digest sha256:6dcd79625bcfa3a2a9deb4486d05fad8bafb56114bfde3680fc2103c74e1c17e for oci://ghcr.io/zystem/nim-analyzer:0.3.0
+Loaded digest sha256:4d741d0d359cc2f6a6e27455baf24f7c392f97db8ab1ffd2ad39bfd7f0706b9e for oci://ghcr.io/zystem/nim-analyzer:0.3.2
 ...
 ✓ Verification succeeded!
 ```
@@ -208,16 +208,16 @@ Verified OK
 ```
 
 ```bash
-cosign verify --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/zystem/nim-analyzer:0.3.0
+cosign verify --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/zystem/nim-analyzer:0.3.2
 ```
 
 It ends with "The code-signing certificate was verified using trusted
 certificate authority certificates" and prints the signatures as JSON (cut
-here). All four were run on 2026-12-26, on the published 0.3.0 (the two
+here). All four were run on 2026-12-29, on the published 0.3.2 (the two
 `gh` commands with `--format json`, not on a terminal: the digests and the
 workflows above are from that output); the binary in the archive and the one
 in the image had the same SHA-256
-(`48004e5e06de444e91bd6cda4b0f074c6f89060563af70124bcb8400cd2312b2`). The
+(`6e58807d5e771d22d1df9ad234202e3c72e3fa685f13270d26446107c8f5dc4b`). The
 binary of the archive, run in `ghcr.io/zystem/nim:2.4.2-alpine` on
 `examples/demo.nim`, printed the four findings of "Try it" with exit 1, both
 with no option and with `--nim-prefix:/usr/local/src/nim`; with
