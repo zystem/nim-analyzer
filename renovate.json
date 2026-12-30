@@ -6,7 +6,6 @@
     "github>zystem/renovatebot:nim"
   ],
   "timezone": "UTC",
-  "schedule": ["before 6am on monday"],
   "prConcurrentLimit": 5,
   "commitMessagePrefix": "ci:",
   "dependencyDashboard": false,
