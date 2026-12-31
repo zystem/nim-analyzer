@@ -1,12 +1,15 @@
 """Check the hardening of an ELF binary: usage check_hardening.py FILE JUNIT.
 
 Reads the ELF file itself (64-bit, little-endian) and checks:
-  pie       the file type is ET_DYN with an interpreter (a position-independent
-            executable)
+  pie       the file type is ET_DYN with an interpreter, or ET_DYN with
+            DF_1_PIE in DT_FLAGS_1 (a static PIE: no interpreter); a shared
+            library is ET_DYN with neither
   relro     a PT_GNU_RELRO segment exists
   bindnow   DT_FLAGS has DF_BIND_NOW or DT_FLAGS_1 has DF_1_NOW (full RELRO)
   nx-stack  PT_GNU_STACK exists and is not executable
-  canary    the dynamic symbols name __stack_chk_fail (stack protector)
+  canary    the dynamic symbols name __stack_chk_fail (stack protector); in a
+            file with no interpreter (static) the symbol table defines it,
+            which the linker does only when compiled code calls it
 
 Writes one JUnit test case per check to JUNIT; exit 0 when all pass, 1 when
 one fails, 2 on a usage error or a file that is not a 64-bit ELF.
@@ -19,8 +22,9 @@ import xml.etree.ElementTree as ET
 PT_INTERP, PT_DYNAMIC, PT_GNU_STACK, PT_GNU_RELRO = 3, 2, 0x6474E551, 0x6474E552
 PF_X = 1
 DT_NULL, DT_STRTAB, DT_SYMTAB, DT_STRSZ, DT_FLAGS, DT_FLAGS_1 = 0, 5, 6, 10, 30, 0x6FFFFFFB
-DF_BIND_NOW, DF_1_NOW = 0x8, 0x1
-SHT_DYNSYM = 11
+DF_BIND_NOW, DF_1_NOW, DF_1_PIE = 0x8, 0x1, 0x08000000
+SHT_SYMTAB, SHT_DYNSYM = 2, 11
+SHN_UNDEF = 0
 
 
 def parse(data):
@@ -58,17 +62,26 @@ def dynamic_flags(data, phdrs):
     return flags, flags1
 
 
-def dynamic_symbols(data, shdrs):
+def symbols(data, shdrs, kind, defined_only=False):
+    """The names in the symbol tables of section type `kind`; with
+    defined_only, only the symbols defined in the file."""
     names = set()
     for sh_type, off, size, link, entsize in shdrs:
-        if sh_type != SHT_DYNSYM or entsize == 0:
+        if sh_type != kind or entsize == 0:
             continue
         str_off = shdrs[link][1]
         for pos in range(off, off + size, entsize):
             st_name, = struct.unpack_from("<I", data, pos)
+            st_shndx, = struct.unpack_from("<H", data, pos + 6)
+            if defined_only and st_shndx == SHN_UNDEF:
+                continue
             end = data.index(b"\0", str_off + st_name)
             names.add(data[str_off + st_name:end].decode("ascii", "replace"))
     return names
+
+
+def dynamic_symbols(data, shdrs):
+    return symbols(data, shdrs, SHT_DYNSYM)
 
 
 def checks(data):
@@ -76,12 +89,16 @@ def checks(data):
     types = {p[0] for p in phdrs}
     flags, flags1 = dynamic_flags(data, phdrs)
     stack = [p for p in phdrs if p[0] == PT_GNU_STACK]
+    static = PT_INTERP not in types
+    canary = "__stack_chk_fail" in dynamic_symbols(data, shdrs)
+    if static and not canary:
+        canary = "__stack_chk_fail" in symbols(data, shdrs, SHT_SYMTAB, defined_only=True)
     return {
-        "pie": e_type == 3 and PT_INTERP in types,
+        "pie": e_type == 3 and (not static or bool(flags1 & DF_1_PIE)),
         "relro": PT_GNU_RELRO in types,
         "bindnow": bool(flags & DF_BIND_NOW or flags1 & DF_1_NOW),
         "nx-stack": bool(stack) and not stack[0][1] & PF_X,
-        "canary": "__stack_chk_fail" in dynamic_symbols(data, shdrs),
+        "canary": canary,
     }
 
 

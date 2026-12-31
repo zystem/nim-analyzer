@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=nim-analyzer
+Comment=Static analyser for security faults in Nim code
+Exec=nim-analyzer
+Icon=nim-analyzer
+Terminal=true
+Categories=Development;

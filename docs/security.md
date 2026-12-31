@@ -36,7 +36,7 @@ standard output, a SARIF file, a JUnit XML file and the exit code.
 | The wrong toolchain is used (another Nim version, or a folder that is not a toolchain) | The toolchain is taken from `--nim-prefix`, `lib/nim` beside the program, or the folder set at build time, in that order; a folder without `bin/nim` and `lib/system.nim` is not used, and a version other than the build's is exit 2 | `findToolchain` in `src/nim_analyzer.nim`; the tests of the suite "toolchain" |
 | A weakness in a dependency | Only the Nim toolchain at run time; CI uses an image pinned by digest and Actions pinned by commit hash, updated by Renovate | `.github/workflows/`, `renovate.json` |
 | A compromised build | The jobs have the least permissions; no secret in CI (0 Actions secrets); two builds from the same tree must give the same SHA-256; a new dependency with a known vulnerability fails the dependency review | `.github/workflows/`, `tools/check_repeatable.py`, [SECURITY.md](../SECURITY.md) |
-| A memory fault becomes exploitable | The release binary is built with a stack protector, `_FORTIFY_SOURCE=2`, as PIE, with full RELRO and a non-executable stack; CI checks the ELF file | `src/config.nims`, `tools/check_hardening.py` |
+| A memory fault becomes exploitable | The release binary is built with a stack protector, `_FORTIFY_SOURCE=2`, as a static PIE (musl, so the same file runs in the image and from the packages), with full RELRO and a non-executable stack; CI checks the ELF file | `src/config.nims`, `tools/check_hardening.py` |
 
 ## Secure design principles
 

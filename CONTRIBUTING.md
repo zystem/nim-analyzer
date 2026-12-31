@@ -40,9 +40,11 @@ The verdict is the exit code (0) and the JUnit report
 
    It must print nothing and exit 0.
 
-5. CI also runs three checks; run them when you change the build:
+5. CI also runs the tests of the tools and three checks; run them when you
+   change the build or a tool:
 
    ```sh
+   python3 -I tools/run_tests.py --junit build/checks/tools.xml
    python3 -I tools/check_hardening.py build/nim-analyzer build/checks/hardening.xml
    python3 -I tools/check_repeatable.py build/checks/repeatable.xml
    python3 -I tools/coverage.py 80 build/checks/coverage.xml

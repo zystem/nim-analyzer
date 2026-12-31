@@ -18,9 +18,12 @@ switch("hint", "XDeclaredButNotUsed:off")
 # Hardening of the release binary (docs/security.md). _FORTIFY_SOURCE needs
 # optimisation, so only with -d:release. tools/check_hardening.py checks the
 # result: PIE, full RELRO, bind now, no executable stack, stack protector.
+# The release binary is a static PIE (musl, no interpreter): the same file runs
+# in the image, from the archive and from the deb, rpm and AppImage on a glibc
+# system.
 when defined(release):
   switch("passC", "-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE")
-  switch("passL", "-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack")
+  switch("passL", "-static-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack")
 
 # Coding standard (CONTRIBUTING.md): the style check and these warnings are
 # errors. Nim reports them for the modules of this package only, not for the
