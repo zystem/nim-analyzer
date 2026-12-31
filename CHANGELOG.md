@@ -9,6 +9,29 @@ so far.
 
 ## [Unreleased]
 
+### Added
+
+- A deb, an rpm and an AppImage for linux/amd64 in each release, with the
+  Nim 2.4.2 toolchain the analyser needs (bin/nim, lib/ and config/ of the
+  deb of zystem/nim-pkg, pinned by SHA-256 and its attestation verified)
+  under `/usr/lib/nim-analyzer`, and `/usr/bin/nim-analyzer`. Each is made
+  from the binary of the archive by `tools/package.py` of zystem/ci, twice
+  with the same bytes, signed like the other files, and installed and run
+  on Debian 12 and Fedora 43 by the release job before it is published.
+- `tools/run_tests.py`: the tests of the tools (`tests/tools/`), JUnit XML,
+  in CI.
+
+### Changed
+
+- The release binary is a static PIE (musl, no interpreter): the same file
+  runs in the image, from the archive and from the packages, on glibc
+  systems too. `tools/check_hardening.py` takes a file with no interpreter
+  as PIE when DT_FLAGS_1 has DF_1_PIE, and finds the stack protector in its
+  symbol table (defined `__stack_chk_fail`); a shared library and a file
+  linked at a fixed address still fail.
+- The archive is `nim-analyzer-X.Y.Z-linux-amd64.tar.gz` (no `-musl`): its
+  binary no longer needs a musl system.
+
 ## [0.3.2] - 2026-12-29
 
 NA006 from the command line or the environment is a note.

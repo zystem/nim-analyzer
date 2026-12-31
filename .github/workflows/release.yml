@@ -1,9 +1,10 @@
 name: release
 
 # A tag vX.Y.Z makes a release: the checks of CI, then the image
-# ghcr.io/zystem/nim-analyzer:X.Y.Z and the archive with the same binary (job
-# `build`, here); then the shared workflow release-program.yml of zystem/ci
-# signs both with Sigstore (keyless), makes the provenance, the SBOM and
+# ghcr.io/zystem/nim-analyzer:X.Y.Z, the archive with the same binary, and the
+# deb, the rpm and the AppImage of that binary with the Nim toolchain in them
+# (job `build`, here); then the shared workflow release-program.yml of zystem/ci
+# signs all of them with Sigstore (keyless), makes the provenance, the SBOM and
 # SHA256SUMS, verifies all of it and makes the GitHub release with the notes of
 # CHANGELOG.md. linux/amd64 only: the Nim base image has no other platform.
 on:
@@ -79,10 +80,53 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 -I tools/release.py archive --image "$IMAGE@$DIGEST" --version "$VERSION" --out "$RUNNER_TEMP/dist"
 
+      # the deb, the rpm and the AppImage: the binary of the archive (copied,
+      # not built again) and the Nim toolchain of the nim-pkg deb, made by
+      # tools/package.py of zystem/ci, each twice with the same bytes
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zystem/ci
+          ref: 5a16653eef6f69ffbe54e34341fe89508c799501 # v0.1.6
+          path: .ci
+          persist-credentials: false
+
+      - name: The tools of the packages (pinned, checked by SHA-256)
+        run: python3 -I .ci/tools/package.py tools --dir "$RUNNER_TEMP/package-tools" --kinds "deb rpm appimage" --platforms linux/amd64
+
+      - name: The Nim toolchain of the packages (pinned by SHA-256)
+        run: python3 -I tools/release.py toolchain --out "$RUNNER_TEMP/toolchain/nim.deb"
+
+      - name: The toolchain was built by zystem/nim-pkg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify "$RUNNER_TEMP/toolchain/nim.deb" --repo zystem/nim-pkg
+
+      - name: The binary of the archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 -I tools/release.py unpack --archive "$RUNNER_TEMP/dist/nim-analyzer-$VERSION-linux-amd64.tar.gz" --out "$RUNNER_TEMP/bin/nim-analyzer"
+
+      - name: The deb, the rpm and the AppImage
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          python3 -I tools/release.py package --binary "$RUNNER_TEMP/bin/nim-analyzer"
+          --version "$VERSION" --deb "$RUNNER_TEMP/toolchain/nim.deb" --ci .ci
+          --tools "$RUNNER_TEMP/package-tools" --out "$RUNNER_TEMP/dist"
+
+      - name: Each package installs and runs on a system with no other Nim
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 -I tools/release.py package-smoke --dir "$RUNNER_TEMP/dist" --version "$VERSION"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: ${{ runner.temp }}/dist/nim-analyzer-*.tar.gz
+          path: |
+            ${{ runner.temp }}/dist/nim-analyzer-*.tar.gz
+            ${{ runner.temp }}/dist/nim-analyzer_*.deb
+            ${{ runner.temp }}/dist/nim-analyzer-*.rpm
+            ${{ runner.temp }}/dist/nim-analyzer-*.AppImage
           if-no-files-found: error
 
   release:
@@ -97,5 +141,8 @@ jobs:
       artifact: dist
       files: |
         nim-analyzer-*.tar.gz
+        nim-analyzer_*_amd64.deb
+        nim-analyzer-*.x86_64.rpm
+        nim-analyzer-*-x86_64.AppImage
       images: |
         ghcr.io/${{ github.repository }}@${{ needs.build.outputs.image }}

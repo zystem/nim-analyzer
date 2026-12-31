@@ -1,0 +1,46 @@
+# The deb and the rpm of nim-analyzer, made by tools/package.py of zystem/ci
+# (called by `tools/release.py package`) from the binary of the release: the
+# same bytes as in the archive and in the image. Three words are filled in
+# before nfpm runs: ${BUILD_DIR} (the folder with the binary), ${VERSION} (the
+# tag without the v) and ${ARCH}. nfpm runs in the root of the checkout, so
+# build/package/toolchain is the Nim toolchain that `release.py package` put
+# there (bin/nim, lib/, config/ of Nim 2.4.2, from the nim-pkg deb).
+#
+# The analyser takes the toolchain in lib/nim beside the folder of its binary,
+# so both live under /usr/lib/nim-analyzer; /usr/bin/nim-analyzer is a link.
+name: nim-analyzer
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: devel
+priority: optional
+maintainer: zystem <10708003+zystem@users.noreply.github.com>
+description: |
+  Static analyser for security faults in Nim code.
+  It checks code with the Nim compiler's own front end and writes text, SARIF
+  2.1.0 and JUnit XML. The Nim 2.4.2 toolchain it needs is in the package.
+homepage: https://github.com/zystem/nim-analyzer
+license: MIT
+# the analyser is static; bin/nim of the toolchain is built against glibc 2.28
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.28)
+  rpm:
+    depends:
+      - glibc >= 2.28
+contents:
+  - src: ${BUILD_DIR}/nim-analyzer
+    dst: /usr/lib/nim-analyzer/bin/nim-analyzer
+    file_info:
+      mode: 0755
+  - src: build/package/toolchain
+    dst: /usr/lib/nim-analyzer/lib/nim
+    type: tree
+  - src: /usr/lib/nim-analyzer/bin/nim-analyzer
+    dst: /usr/bin/nim-analyzer
+    type: symlink
+  - src: LICENSE
+    dst: /usr/share/doc/nim-analyzer/LICENSE
+    file_info:
+      mode: 0644
