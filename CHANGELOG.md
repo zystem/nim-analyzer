@@ -9,6 +9,11 @@ so far.
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+A deb, an rpm and an AppImage with the Nim toolchain inside; the release
+binary is a static PIE.
+
 ### Added
 
 - A deb, an rpm and an AppImage for linux/amd64 in each release, with the
