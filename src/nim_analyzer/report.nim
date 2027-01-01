@@ -5,7 +5,7 @@ import findings
 
 const
   toolName* = "nim-analyzer"
-  toolVersion* = "0.3.2"
+  toolVersion* = "0.4.0"
   toolUri = "https://github.com/zystem/nim-analyzer"
 
 proc relPath(file, root: string): string =
