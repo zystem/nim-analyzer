@@ -50,7 +50,7 @@ Nim 2.4.2 toolchain it checks code with. Mount the project read-only at
 repository:
 
 ```bash
-docker run --rm --read-only --tmpfs /tmp -v "$PWD/examples:/src:ro" ghcr.io/zystem/nim-analyzer:0.3.2 demo.nim
+docker run --rm --read-only --tmpfs /tmp -v "$PWD/examples:/src:ro" ghcr.io/zystem/nim-analyzer:0.4.0 demo.nim
 ```
 
 ```
@@ -60,8 +60,8 @@ demo.nim:9:1: error: [NA003 command-injection] grepFor passes untrusted input to
 demo.nim:11:16: error: [NA003 command-injection] osproc.execCmd runs a shell command that holds untrusted input
 ```
 
-(Run on 2026-12-29 with the published image, digest
-`sha256:4d741d0d359cc2f6a6e27455baf24f7c392f97db8ab1ffd2ad39bfd7f0706b9e`.)
+(Run on 2027-01-02 with the published image, digest
+`sha256:565f958ab247741ef869252478e9a99e5b2d6da9507f913864385ac39228ec14`.)
 
 The exit code is 1 (findings at or above `warning`). Line 4 is NA002: inside
 `grepFor` the command is built from a parameter, not from untrusted input.
@@ -74,13 +74,13 @@ so that it may write there (the image's own user, 65534, may not: exit code
 2, "cannot write"):
 
 ```bash
-docker run --rm --tmpfs /tmp --user "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/zystem/nim-analyzer:0.3.2 --sarif:build/nim-analyzer.sarif --junit:build/nim-analyzer.xml src/myproject.nim
+docker run --rm --tmpfs /tmp --user "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/zystem/nim-analyzer:0.4.0 --sarif:build/nim-analyzer.sarif --junit:build/nim-analyzer.xml src/myproject.nim
 ```
 
 It prints the findings as above, exits with 1 and leaves
 `build/nim-analyzer.sarif` (4 results) and `build/nim-analyzer.xml` (15 test
 cases: one per rule and one for the compilation; 3 rules failed). Run on
-2026-12-29 with the published 0.3.2 image, on a copy of `examples/demo.nim`
+2027-01-02 with the published 0.4.0 image, on a copy of `examples/demo.nim`
 as `src/myproject.nim`.
 
 A project with nimble dependencies needs them in the container too: mount
@@ -151,24 +151,116 @@ give --nim-prefix:DIR`; both are exit 2.
 
 | Way | For |
 |---|---|
-| The image `ghcr.io/zystem/nim-analyzer:0.3.2` (linux/amd64) | CI and everyday use: it holds the Nim 2.4.2 toolchain the analyser needs |
-| The archive `nim-analyzer-0.3.2-linux-amd64-musl.tar.gz` of the GitHub release | a musl system with a Nim 2.4.2 toolchain, as `ghcr.io/zystem/nim:2.4.2-alpine`: the binary finds it at `/usr/local/src/nim` (the path of its build) or where `--nim-prefix:DIR` says (its `README.txt` gives the order) |
+| The image `ghcr.io/zystem/nim-analyzer:0.4.0` (linux/amd64) | CI and everyday use: it holds the Nim 2.4.2 toolchain the analyser needs |
+| The deb `nim-analyzer_0.4.0_amd64.deb` of the GitHub release | Debian, Ubuntu and their kin (glibc 2.28 or later): the analyser and its Nim 2.4.2 toolchain under `/usr/lib/nim-analyzer`, the command `/usr/bin/nim-analyzer` |
+| The rpm `nim-analyzer-0.4.0-1.x86_64.rpm` | Fedora, RHEL and their kin (glibc 2.28 or later): the same files as the deb |
+| The AppImage `nim-analyzer-0.4.0-x86_64.AppImage` | any Linux on amd64, with nothing installed: one file that holds the analyser and the toolchain |
+| The archive `nim-analyzer-0.4.0-linux-amd64.tar.gz` | a machine that already has a Nim 2.4.2 toolchain: the binary alone, with `README.txt` and `LICENSE` |
 | `nimble build_analyzer` in a clone | development, or another Nim 2.4 toolchain |
+
+All of them are linux/amd64 only. The binary is a static PIE (musl): the
+image, the archive and the three packages hold the same file (SHA-256
+`3e9f72e02e5da07fbd89da0ac3c943056839d52aa19b3f12aa22db9c5c7c7c00` in
+0.4.0). The toolchain in the packages is the one of the deb
+`nim_2.4.2-4_amd64.deb` of zystem/nim-pkg, pinned by SHA-256, its
+attestation checked by the release job.
+
+Download the files of a release with `gh` (or from the release page):
+
+```bash
+gh release download v0.4.0 --repo zystem/nim-analyzer
+```
+
+### Debian and Ubuntu: the deb
+
+```bash
+sudo apt-get install ./nim-analyzer_0.4.0_amd64.deb
+```
+
+```
+...
+Preparing to unpack .../nim-analyzer_0.4.0_amd64.deb ...
+Unpacking nim-analyzer (0.4.0) ...
+Setting up nim-analyzer (0.4.0) ...
+```
+
+```bash
+nim-analyzer --version
+```
+
+```
+nim-analyzer 0.4.0 (Nim 2.4.2)
+```
+
+`nim-analyzer examples/demo.nim` in a clone of this repository prints the
+four findings of "Try it" and exits with 1. `sudo apt-get remove
+nim-analyzer` takes it away.
+
+### Fedora and RHEL: the rpm
+
+```bash
+sudo dnf install ./nim-analyzer-0.4.0-1.x86_64.rpm
+```
+
+```
+...
+[3/3] Installing nim-analyzer-0:0.4.0-1 100% | 174.4 MiB/s |  31.2 MiB |  00m00s
+Warning: skipped OpenPGP checks for 1 package from repository: @commandline
+Complete!
+```
+
+The rpm and the deb are not signed with an OpenPGP key (hence the warning):
+check them with `gh attestation verify` or `SHA256SUMS`, below, before you
+install them. `nim-analyzer --version` prints the same line as above.
+
+### Any Linux: the AppImage
+
+```bash
+chmod +x nim-analyzer-0.4.0-x86_64.AppImage
+./nim-analyzer-0.4.0-x86_64.AppImage --version
+```
+
+```
+nim-analyzer 0.4.0 (Nim 2.4.2)
+```
+
+It needs FUSE (`/dev/fuse`). Where there is none (a container), set
+`APPIMAGE_EXTRACT_AND_RUN=1`: it unpacks itself into a temporary folder and
+runs from there.
+
+### The archive
+
+```bash
+tar -xzf nim-analyzer-0.4.0-linux-amd64.tar.gz
+nim-analyzer-0.4.0-linux-amd64/nim-analyzer examples/demo.nim
+```
+
+On a machine with no Nim 2.4.2 toolchain it stops with exit code 2:
+
+```
+nim-analyzer: cannot find the Nim toolchain: tried /home/me/lib/nim and /usr/local/src/nim; give --nim-prefix:DIR
+```
+
+It takes the first of `--nim-prefix:DIR`, `lib/nim` beside the folder of the
+binary, and `/usr/local/src/nim` (the path in `ghcr.io/zystem/nim:2.4.2-alpine`,
+where it runs as it is); its `README.txt` says the same. A toolchain of
+another Nim version is refused with exit code 2.
+
+### Verify before use
 
 Each release is made by `.github/workflows/release.yml` from a tag, with the
 shared workflow `release-program.yml` of zystem/ci: the image is signed with
 cosign (keyless) and has a provenance attestation in the registry; the
-archive has a provenance attestation (`.intoto.jsonl`), an SPDX SBOM, and a
-signed `SHA256SUMS`. The archive holds the same binary as the image (copied
-out of it). SLSA Build L2: the files are built by this repository's own job.
-Verify before use:
+archive and the three packages have one provenance attestation for all four
+(`<file>.intoto.jsonl`), an SPDX SBOM, and a signed `SHA256SUMS`. SLSA Build
+L2: the files are built by this repository's own job.
 
 ```bash
-gh attestation verify nim-analyzer-0.3.2-linux-amd64-musl.tar.gz --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
+gh attestation verify nim-analyzer_0.4.0_amd64.deb --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
 ```
 
 ```
-Loaded digest sha256:0363c3677ca731cae7bc0508b4ea8d1fc827685ff03bea533905de2da64340cc for file://nim-analyzer-0.3.2-linux-amd64-musl.tar.gz
+Loaded digest sha256:e6e5174535b932301fee73043f0a75f88c646db5de429f2f6e7f311a065cc659 for file://nim-analyzer_0.4.0_amd64.deb
 Loaded 1 attestation from GitHub API
 ...
 ✓ Verification succeeded!
@@ -177,27 +269,31 @@ The following 1 attestation matched the policy criteria
 
 - Attestation #1
   - Build repo:..... zystem/nim-analyzer
-  - Build workflow:. .github/workflows/release.yml@refs/tags/v0.3.2
+  - Build workflow:. .github/workflows/release.yml@refs/tags/v0.4.0
   - Signer repo:.... zystem/ci
-  - Signer workflow: .github/workflows/release-program.yml@39804df978e2027b9e4b13363166f47f346b7f17
+  - Signer workflow: .github/workflows/release-program.yml@5a16653eef6f69ffbe54e34341fe89508c799501
 ```
 
-The image is checked the same way, and prints the same lines for its digest:
-
-```bash
-gh attestation verify oci://ghcr.io/zystem/nim-analyzer:0.3.2 --repo zystem/nim-analyzer --signer-workflow zystem/ci/.github/workflows/release-program.yml
-```
-
-```
-Loaded digest sha256:4d741d0d359cc2f6a6e27455baf24f7c392f97db8ab1ffd2ad39bfd7f0706b9e for oci://ghcr.io/zystem/nim-analyzer:0.3.2
-...
-✓ Verification succeeded!
-```
-
+The rpm, the AppImage and the archive are checked the same way, and so is
+the image (`oci://ghcr.io/zystem/nim-analyzer:0.4.0`, digest
+`sha256:565f958ab247741ef869252478e9a99e5b2d6da9507f913864385ac39228ec14`).
 (`...` cuts the list of policy criteria. `gh` prints these lines only on a
 terminal; elsewhere it prints nothing and the exit code, 0, is the answer;
 `--format json` prints the attestation, with the digest and both workflows.)
-With cosign instead of `gh`, the signed `SHA256SUMS` and the image:
+
+With the checksums and cosign instead of `gh`:
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+```
+nim-analyzer-0.4.0-1.x86_64.rpm: OK
+nim-analyzer-0.4.0-linux-amd64.tar.gz: OK
+nim-analyzer-0.4.0-x86_64.AppImage: OK
+nim-analyzer-v0.4.0.spdx.json: OK
+nim-analyzer_0.4.0_amd64.deb: OK
+```
 
 ```bash
 cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
@@ -208,21 +304,25 @@ Verified OK
 ```
 
 ```bash
-cosign verify --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/zystem/nim-analyzer:0.3.2
+cosign verify --certificate-identity-regexp '^https://github\.com/zystem/ci/\.github/workflows/release-program\.yml@.*$' --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/zystem/nim-analyzer:0.4.0
 ```
 
 It ends with "The code-signing certificate was verified using trusted
 certificate authority certificates" and prints the signatures as JSON (cut
-here). All four were run on 2026-12-29, on the published 0.3.2 (the two
-`gh` commands with `--format json`, not on a terminal: the digests and the
-workflows above are from that output); the binary in the archive and the one
-in the image had the same SHA-256
-(`6e58807d5e771d22d1df9ad234202e3c72e3fa685f13270d26446107c8f5dc4b`). The
-binary of the archive, run in `ghcr.io/zystem/nim:2.4.2-alpine` on
-`examples/demo.nim`, printed the four findings of "Try it" with exit 1, both
-with no option and with `--nim-prefix:/usr/local/src/nim`; with
-`--nim-prefix:/tmp` it printed `--nim-prefix: /tmp holds no Nim toolchain
-(bin/nim and lib/system.nim)` and exit 2.
+here).
+
+What was run on 2027-01-02, on the published 0.4.0: every command of this
+section. The deb was installed on Debian 12 (`debian:12-slim`), the rpm on
+Fedora 43 (`fedora:43`), both in containers as root (so without `sudo`);
+the AppImage ran with FUSE on Linux Mint 22.3; each printed the version line
+above and gave exit 1 with the findings of "Try it" on `examples/demo.nim`.
+The archive's binary gave exit 2 on that host, which has no Nim toolchain
+(the path in the message above is shortened), and the four findings in
+`ghcr.io/zystem/nim:2.4.2-alpine`. The `gh` commands ran on a terminal for
+the deb and with `--format json` for the other files and the image; the
+binary had the SHA-256 above in the image, the archive, the deb, the rpm and
+the AppImage. Not run: arm64 (no such files are released), the deb or rpm on
+other distributions, the AppImage on a desktop session.
 
 ## Glossary
 
