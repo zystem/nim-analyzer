@@ -7,9 +7,11 @@ go on if one maintainer cannot.
 
 ## Decisions
 
-- A change is merged when the required checks pass (`test (Nim 2.4.2)` and
-  `dco / Signed-off-by`, set in the ruleset `main` on 2026-12-20) and a
-  maintainer agrees. Nobody else's approval is required (see "Reviews").
+- A change is merged when the required checks pass (`test (Nim 2.4.2)`,
+  `dco / Signed-off-by` and `dependency-review / dependency-review`, set in
+  the ruleset `main`; the last one since 2027-01-02, when the shared
+  workflow of zystem/ci replaced the repository's own `dependency review`)
+  and a maintainer agrees. Nobody else's approval is required (see "Reviews").
 - A new rule, option or message comes with a test, its line in the docs and a
   changelog line (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - A disagreement is settled in the issue or pull request in public; when the

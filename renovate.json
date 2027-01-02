@@ -13,6 +13,15 @@
   },
   "automerge": false,
   "osvVulnerabilityAlerts": true,
+  "customManagers": [
+    {
+      "description": "The checkouts of zystem/ci's tools (junit_check.py in ci.yml, package.py in release.yml): `repository: zystem/ci` and `ref: <commit> # vX.Y.Z`. The github-actions manager reads only `uses:` lines. The same name as those, so the zystem/ci group below moves every pin at once.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["repository: (?<depName>zystem/ci)\\s+ref: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-tags"
+    }
+  ],
   "packageRules": [
     {
       "description": "The Nim image of CI and of the Dockerfile (ghcr.io/zystem/nim): only patches of 2.4. The analyser links the compiler of its toolchain, so a new minor version is moved to by a maintainer, with the code. The preset follows nim-version and ARG NIM_VERSION, which this repository does not use.",
@@ -22,7 +31,7 @@
       "groupName": "Nim"
     },
     {
-      "description": "The reusable workflows and tools of zystem/ci move together (one hash in ci.yml, release.yml and scorecard.yml).",
+      "description": "The reusable workflows and tools of zystem/ci move together (one hash in ci.yml, release.yml, dependency-review.yml and scorecard.yml: the uses: lines and the two checkouts).",
       "matchDepNames": ["zystem/ci"],
       "groupName": "zystem/ci"
     }
