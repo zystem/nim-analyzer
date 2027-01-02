@@ -15,6 +15,6 @@ jobs:
   dependency-review:
     permissions:
       contents: read
-    uses: zystem/ci/.github/workflows/dependency-review.yml@c67981f49812c00dd958b433df9c6ef9ec0dbc01 # v0.1.7
+    uses: zystem/ci/.github/workflows/dependency-review.yml@bb65fd50059b8268489ecbe1dabde18222042cce # v0.1.8
     with:
       fail-on-severity: low

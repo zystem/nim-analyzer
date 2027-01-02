@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: zystem/ci
-          ref: c67981f49812c00dd958b433df9c6ef9ec0dbc01 # v0.1.7
+          ref: bb65fd50059b8268489ecbe1dabde18222042cce # v0.1.8
           path: .ci
           persist-credentials: false
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -94,4 +94,4 @@ jobs:
   dco:
     permissions:
       contents: read
-    uses: zystem/ci/.github/workflows/dco.yml@c67981f49812c00dd958b433df9c6ef9ec0dbc01 # v0.1.7
+    uses: zystem/ci/.github/workflows/dco.yml@bb65fd50059b8268489ecbe1dabde18222042cce # v0.1.8
