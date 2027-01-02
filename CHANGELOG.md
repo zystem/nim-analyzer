@@ -9,6 +9,14 @@ so far.
 
 ## [Unreleased]
 
+### Changed
+
+- The dependency review is the shared workflow `dependency-review.yml` of
+  zystem/ci v0.1.7 (still failing on any severity); its check is
+  `dependency-review / dependency-review`. All zystem/ci pins, the two
+  checkouts of its tools included, are at v0.1.7, and Renovate now moves
+  those two checkouts with the rest.
+
 ## [0.4.0] - 2027-01-01
 
 A deb, an rpm and an AppImage with the Nim toolchain inside; the release
