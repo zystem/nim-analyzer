@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: zystem/ci
-          ref: c67981f49812c00dd958b433df9c6ef9ec0dbc01 # v0.1.7
+          ref: bb65fd50059b8268489ecbe1dabde18222042cce # v0.1.8
           path: .ci
           persist-credentials: false
 
@@ -136,7 +136,7 @@ jobs:
       id-token: write # keyless signing
       attestations: write # the attestations
       packages: write # sign the image (GitHub checks this statically)
-    uses: zystem/ci/.github/workflows/release-program.yml@c67981f49812c00dd958b433df9c6ef9ec0dbc01 # v0.1.7
+    uses: zystem/ci/.github/workflows/release-program.yml@bb65fd50059b8268489ecbe1dabde18222042cce # v0.1.8
     with:
       artifact: dist
       files: |
